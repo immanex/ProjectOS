@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, validateFieldMapping } from "./notion.ts";
 
 const schema = {
@@ -77,7 +77,7 @@ describe("Notion property mapping", () => {
     expect(buildNotionPageCreate(markerSchema, safeMapping, {
       title: "Checklist", description: null, status: "todo", priority: "medium", deadline: null,
     }, "source-id", "projectos-operation-123")).toEqual({
-      parent: { type: "database_id", database_id: "source-id" },
+      parent: { type: "data_source_id", data_source_id: "source-id" },
       properties: {
         title_id: { title: [{ type: "text", text: { content: "Checklist" } }] },
         notes_id: { rich_text: [] },
