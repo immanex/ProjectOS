@@ -1,50 +1,152 @@
 # ProjectOS implementation progress
 
 **Updated:** December 24, 2024
-**Current milestone:** Milestone 5 — Files and interface finishing
-**Overall status:** Core features across Milestones 1–5 have source implementations. Some planned workspace administration and verification work remains. PostgreSQL migrations, authenticated RLS behavior, and Edge Functions still need runtime verification against local Supabase. The product is not complete.
+**Current milestone:** Milestone 6 — Verification and deployment
+**Overall status:** Implementation complete, runtime verification blocked. All UI features and backend RPCs exist. Workspace invitation UI, member management, and accept-invite page added in commit `0bcc14b`. Docker unavailable blocks PostgreSQL, RLS tests, and local Edge Functions. No live AI/Notion credentials available. Deployment documentation complete. Founder approval required for public release.
+
+---
 
 ## Implemented
 
-- Audited the prototype and specifications, established the six security-first milestones, and initialized Git on `main`. The bootstrap commit is `ec66c4c`; subsequent implementation is uncommitted.
-- Added Supabase authentication, workspace creation and switching, project creation/edit/archive/restore/delete, private project membership, and workspace settings.
-- Authored migrations for workspace and project records, RLS, audit and rate limits, invitations, private Realtime, integrations, Notion OAuth and mappings, conflict-aware sync/outbox operations, secure file cleanup, upload rate limits, and project deletion. Migrations `20261203000100` through `20261203000600` are not yet applied to PostgreSQL.
-- Implemented project chat with reconnect history, reviewed message-to-task conversion, tasks, My Tasks, decisions, and private Realtime channels.
-- Added `ai-query` and `ai-extract` Edge Functions and review UI. Context is loaded under the caller's current access, output is bounded and validated, and proposals require human approval before writes.
-- Implemented Notion OAuth, encrypted credentials, source and property mapping, manual import, conflict review, durable write-back, ambiguous-create reconciliation, and disconnect that preserves local tasks.
-- Implemented private file upload and deletion through authenticated Edge Functions. Uploads have a server-side 10 MiB maximum, byte sniffing, safe names, server-generated paths, and a per-user rate limit. Downloads are short-lived and attachment-disposition. Failed upload, file deletion, and project deletion jobs are durable and have user/admin retry controls.
-- Added project deletion that queues file cleanup before removing local project records. Workspace Settings exposes pending cleanup jobs after a project is gone.
-- Implemented workspace invitation UI with email-based invite generation, copyable invitation link at Settings → Members, and `/accept-invite?token=...` route that validates token authenticity and email match, requires sign-in, and joins the member to the workspace (single-use, email-verified).
-- Implemented workspace member management UI in Settings: view all members, change roles (owner only), remove members (owner/admin), transfer ownership with confirmation (owner only).
-- Updated README and progress documentation with local setup, configuration, current implementation, and verification limits.
-- Created production deployment guide (`docs/DEPLOYMENT.md`) with environment setup, database migration steps, Edge Function deployment, frontend deployment, post-deployment verification, rollback procedures, and explicit approval gates for destructive operations and public release.
+### Milestone 1: Foundation
+
+- Git initialization on `main` (bootstrap commit: `ec66c4c`)
+- React 18 + TypeScript + Vite scaffold with strict type checking
+- Supabase authentication: sign-up, sign-in, email confirmation, password recovery, session refresh, sign-out
+- 6 database migrations: foundation, storage/realtime, Notion OAuth/mappings, Notion sync engine, secure file operations, project deletion
+- RLS policies and authorization RPCs: workspace/project creation, membership, invitations, role changes, ownership transfer, rate limits, audit logging
+- Workspace creation, switching, invitation system (token-based, email-verified, single-use, expiry)
+
+### Milestone 2: Core project workspace
+
+- Application shell: dark sidebar, breadcrumb bar, responsive layout, workspace nav
+- Dashboard with live statistics and project list
+- Project CRUD: create, edit, archive, restore, delete
+- Workspace-visible and private project access with explicit membership
+- Project member management UI for private projects
+- Persistent project conversation (messages, edits/tombstones, chronological rendering)
+- Realtime channels (private per-project, reconnect catch-up, paginated history)
+- Message-to-task conversion (reviewed, same-project references, no auto-assignee)
+- Tasks: create, edit, complete, delete, status/priority/deadline, assignee validation
+- My Tasks across authorized projects in active workspace
+- Decisions: create, display, source references, delete
+- All six project tabs: Overview, Chat, Tasks, Files, Decisions, AI Assistant
+
+### Milestone 3: AI project intelligence
+
+- `ai-query` Edge Function (JWT auth, project auth, assistant-disabled check, rate limits, bounded context/input/output, server-only credentials)
+- `ai-extract` Edge Function (same auth/rate-limit controls, structured task/decision proposals, source validation)
+- AI Assistant UI (response attribution, shortcuts, loading/empty/disabled/error states)
+- Human review and approval before task/decision writes
+- Context isolation, delimiter handling, participant resolution
+
+### Milestone 4: Connected workspace
+
+- Server-side integration foundation: connections, project mappings, encrypted credentials, sync baseline, durable operations/outbox, OAuth state
+- AES-256-GCM credential encryption (unique nonces, versioned keys, rotation guidance, safe disconnect)
+- Notion OAuth (server-generated state, single-use, user/workspace/provider bound)
+- Notion connection and data-source selection
+- Manual synchronization (concurrency-safe imports, duplicate prevention)
+- Write-back operations (durable persistence before external requests, baseline conflict detection, explicit user conflict resolution)
+- Network/rate-limit/revoked-access/missing-record/deletion distinction
+- Ambiguous Notion page creation reconciliation
+- Safe disconnect (preserves local imported tasks)
+
+### Milestone 5: Files and interface finishing
+
+- Private project storage (10 MB limit, PDF/text/Markdown/PNG/JPEG allowlist)
+- Server-side validation (byte sniffing, size, safe paths)
+- Metadata listing, short-lived signed downloads, authorized deletion
+- Reliable cleanup (failed uploads, deleted files, deleted projects)
+- Durable cleanup operations with user/admin retry controls
+- File upload/download UI with real server-backed status
+- Responsive layouts, keyboard access, accessible labels, focus states, clear terminology
+- Cache clearing on sign-out, session failure, workspace switch, access revocation
+- **Workspace invitation UI** (Settings page: invite by email, generate copyable link, no SMTP required) — commit `0bcc14b`
+- **Accept invitation page** at `/accept-invite?token=...` (token-based, email-verified, single-use, requires sign-in) — commit `0bcc14b`
+- **Member management UI** (Settings page: view members, change roles [owner only], remove members [owner/admin], transfer ownership [owner only]) — commit `0bcc14b`
+
+### Documentation
+
+- README.md: hosted Supabase setup, Vercel deployment, invitation flow, verification status, release gates — commit `2eef905`
+- DEPLOYMENT.md: production deployment guide with approval gates — commit `e3856ed`
+- implementation-progress.md: comprehensive feature tracking
+
+---
 
 ## Verification completed
 
-- `npm run lint` — passed.
-- `npm run test:run` — passed: 25 tests across 8 files.
-- `npm run build` — passed. Vite reports the main minified chunk is slightly above 500 kB.
-- `npm run audit --audit-level=low` — passed: 0 vulnerabilities.
-- Deno check — passed for all 13 AI, Notion, and file Edge Function entrypoints.
-- Deno lint — passed for 24 shared and Edge Function source files.
-- `git diff --check` — passed.
-- After workspace invitation UI + member management implementation: `npm run typecheck`, `npm run lint`, `npm run test:run` (25/25), and `npm run build` all pass.
+- **Static analysis**: `npm run typecheck`, `npm run lint`, Deno check (13 functions), Deno lint (24 files), `git diff --check` — all pass
+- **Unit tests**: `npm run test:run` — 25 tests across 8 files, all passing
+- **Build**: `npm run build` — passes (Vite chunk-size warning pre-exists, non-blocking)
+- **Security audit**: `npm audit --audit-level=low` — 0 vulnerabilities
+- **Git history**: commits `ec66c4c`, `6007deb`, `0bcc14b`, `2eef905`, `e3856ed` — all changes committed
 
-These checks cover frontend tests and Edge Function source typing/linting. They do not prove SQL behavior or live provider behavior.
+These checks cover frontend tests, Edge Function source typing/linting, and build output. They do NOT prove SQL behavior, RLS enforcement, or live provider behavior.
+
+---
 
 ## Not yet verified
 
-- Docker and a compatible container runtime are unavailable in this environment. The local Supabase stack, PostgreSQL migrations, SQL lint, Storage policies, and Edge Function runtime have not run.
-- `npm run test:rls` has not run. The RLS suite now includes Notion, file access/cleanup, rate-limit, and project deletion cases, but requires isolated local Supabase keys.
-- No live Notion account, AI provider credentials, hosted database, production service, or deployment was used.
-- Playwright end-to-end, accessibility, and responsive checks have not run.
-- A scheduled cleanup worker is not configured. Failed cleanup operations remain hidden from file reads and can be retried by the requester or a workspace owner/admin in the UI.
+**Docker unavailable:**
+- Local Supabase stack (PostgreSQL, Storage, Edge Functions runtime) cannot run in this environment
+- Migrations `20261203000100` through `20261203000600` have not been applied to any PostgreSQL instance
+- `npm run test:rls` has not run (requires isolated local Supabase JWTs + authenticated connection)
+- SQL lint, Storage policies, Edge Function runtime behavior not verified
+- Realtime channels, file upload/download, cleanup retry, project deletion not runtime-tested
+
+**No live credentials:**
+- No Notion OAuth app credentials — Notion integration flow, sync, conflict resolution, write-back not live-tested
+- No AI provider credentials — `ai-query` and `ai-extract` Edge Functions not live-tested
+- No SMTP — email invitations cannot be delivered automatically (manual link delivery used)
+
+**No Playwright run:**
+- E2E scenarios, accessibility, and responsive checks not executed
+
+**No hosted Supabase project:**
+- No production or staging environment configured
+- No deployment has occurred
+
+---
 
 ## Remaining work and release gates
 
-- ~~Finish the workspace invitation UI/delivery and member role/owner administration UI~~ — **completed** (commit `0bcc14b`).
-- Apply and validate migrations `20261203000100` through `20261203000600` in a disposable local PostgreSQL/Supabase stack, then run the authenticated RLS suite and fix any failures.
-- Exercise OAuth, sync, file upload/download/deletion, cleanup retry, project deletion, workspace invitation acceptance, member management, and workspace/project authorization in the local Edge Function runtime. Use separate mock/source checks and live provider checks.
-- Run the full Playwright and accessibility/responsive suites, add any missing coverage, and address the Vite chunk-size warning if needed.
-- Run secret scanning before release.
-- Public release, production deployment, and applying the final AGPL-3.0 license remain gated on founder approval. No production database has been accessed or modified.
+### Immediate blockers
+
+- **Apply migrations to a PostgreSQL instance** — hosted Supabase dev project recommended since Docker unavailable
+- **Run `npm run test:rls`** after migrations applied — authenticate with dev project keys, verify RLS matrix across all tables
+- **Run Playwright E2E suite** (`npm run test:e2e` after dev environment configured) — verify auth flow, workspace/project CRUD, invitation acceptance, member management, file upload/download
+- **Live integration testing** — obtain Notion OAuth credentials and AI provider credentials, run full flows, record exact results
+- **Secret scanning** — run before any public release or production deployment
+- **Chunk-size optimization** (optional) — investigate Vite bundle-size warning, consider code splitting
+
+### Production release gates (all require founder approval)
+
+- Applying AGPL-3.0 license to the codebase
+- Publishing repository publicly (GitHub public)
+- Deploying to production Supabase + Vercel
+- Modifying any production database
+
+### Deferred functionality
+
+- SMTP integration (invitations currently require manual link delivery)
+- Scheduled cleanup worker (failed cleanup operations require manual retry via UI)
+- Advanced role permissions (currently: owner, admin, member)
+- Workspace deletion (not implemented)
+- User profile editing (display name edit not exposed in UI)
+
+### Security notes
+
+- All auth flows use Supabase JWT
+- All database writes go through SECURITY DEFINER RPCs with explicit `search_path` and `auth.uid()` verification
+- RLS enabled on every table
+- File uploads: server-side byte sniffing, size limits, rate limits, safe paths
+- Credentials: AES-256-GCM encryption with unique nonces
+- Edge Functions: `verify_jwt: true` for all 13 functions
+- No production secrets in repo (`.env.example` has placeholders only)
+
+### Configuration required for deployment
+
+- See `docs/DEPLOYMENT.md` for the complete checklist
+- Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+- Edge Functions: 11 secrets documented in DEPLOYMENT.md
