@@ -6,12 +6,17 @@ export function getSupabaseClient(): SupabaseClient {
   if (client) return client;
 
   const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) {
+  // Prefer the new publishable key; fall back to the legacy anon key for
+  // existing local dev .env.local files that have not yet been updated.
+  const publishableKey = (
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    import.meta.env.VITE_SUPABASE_ANON_KEY?.trim()
+  );
+  if (!url || !publishableKey) {
     throw new Error("SUPABASE_CONFIGURATION_MISSING");
   }
 
-  client = createClient(url, anonKey, {
+  client = createClient(url, publishableKey, {
     auth: {
       autoRefreshToken: true,
       persistSession: true,

@@ -6,11 +6,11 @@ ProjectOS is a React, TypeScript, and Supabase application with authentication, 
 
 If Docker is unavailable, use a hosted Supabase project instead of running the local stack.
 
-1. Create a free project at [supabase.com](https://supabase.com). Copy the **Project URL** and **anon key** from Settings → API.
+1. Create a free project at [supabase.com](https://supabase.com). Go to **Settings → API Keys** and open the **Publishable and secret API keys** tab. If a **Create new API keys** button appears, click it (this is safe — it adds new keys alongside existing ones). Copy the **Project URL** and **publishable key** (`sb_publishable_...`).
 2. Set them in `.env.local`:
    ```
-   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-   VITE_SUPABASE_ANON_KEY=<anon key>
+   VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key>
+   # Keep VITE_SUPABASE_ANON_KEY set if you are also running the local Supabase CLI stack.
    ```
 3. Apply migrations via the Supabase Dashboard SQL editor (run each file in `supabase/migrations/` in order), or link the CLI and run `supabase db push`.
 4. Set Edge Function secrets in Supabase Dashboard → Settings → Edge Functions, or with the CLI:
@@ -32,7 +32,7 @@ If Docker is unavailable, use a hosted Supabase project instead of running the l
 
 1. Connect the repository to Vercel. Set these environment variables in the Vercel project settings:
    - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable key from Settings → API Keys; replaces the legacy anon key)
 2. Build command: `npm run build`. Output directory: `dist`.
 3. Before deploying to production, update `auth.site_url` in `supabase/config.jsonc` to the production URL and ensure it matches the redirect allow-list in Supabase Dashboard → Authentication → URL Configuration.
 
@@ -56,7 +56,7 @@ Copy-Item .env.example .env.local
 npm run supabase:start
 ```
 
-Get the local API URL and keys with `npx supabase status`. Put the local API URL and anon key in `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then run:
+Get the local API URL and keys with `npx supabase status`. Put the local API URL and anon key in `.env.local` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or use `VITE_SUPABASE_PUBLISHABLE_KEY` if your local Supabase CLI supports the new key types), then run:
 
 ```powershell
 npm run dev
@@ -77,8 +77,8 @@ To run the database authorization suite, first start local Supabase and set thes
 
 ```powershell
 $env:TEST_SUPABASE_URL = "http://127.0.0.1:54321"
-$env:TEST_SUPABASE_ANON_KEY = "<local anon key>"
-$env:TEST_SUPABASE_SERVICE_ROLE_KEY = "<local service role key>"
+$env:TEST_SUPABASE_PUBLISHABLE_KEY = "<local publishable or anon key>"
+$env:TEST_SUPABASE_SECRET_KEY = "<local secret or service_role key>"
 npm run test:rls
 ```
 
@@ -88,7 +88,7 @@ The RLS test runner refuses non-local hostnames. Never use a production URL or p
 
 `ai-query` streams answers from an OpenAI-compatible chat-completions endpoint. `ai-extract` reloads selected message IDs under the caller's current project access and returns validated task or decision proposals. Each proposal remains a draft until a member reviews and approves it in the interface. Both functions require a user JWT, use the caller-scoped Supabase client and RLS, check workspace AI settings, and share the database hourly limit.
 
-Set `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`, and `APP_BASE_URL` as Supabase Edge Function secrets. `AI_ENDPOINT_URL` must be the complete chat-completions URL and support streaming and JSON response mode. Keep these values in the Supabase secret manager; the browser only needs the public Supabase URL and anon key. No AI provider credentials are currently configured, so the interface returns a safe unavailable message until the secrets are set.
+Set `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`, and `APP_BASE_URL` as Supabase Edge Function secrets. `AI_ENDPOINT_URL` must be the complete chat-completions URL and support streaming and JSON response mode. Keep these values in the Supabase secret manager; the browser only needs the public Supabase URL and publishable key. No AI provider credentials are currently configured, so the interface returns a safe unavailable message until the secrets are set.
 
 The Edge Function source can be checked with Deno without starting Docker:
 

@@ -52,7 +52,7 @@ export default function ProjectAiTab() {
       const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/u, "")}/functions/v1/ai-query`, {
         method: "POST",
         headers: {
-          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
           Authorization: `Bearer ${sessionData.session.access_token}`,
           "Content-Type": "application/json",
           Accept: "text/event-stream",

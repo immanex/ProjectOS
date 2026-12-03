@@ -21,9 +21,22 @@ export type NotionContext = {
   tokens: NotionTokenBundle;
 };
 
+// Read the secret key from SUPABASE_SECRET_KEYS JSON env var (auto-injected by
+// Supabase) or fall back to the legacy SUPABASE_SERVICE_ROLE_KEY.
+function getSecretKey(): string | undefined {
+  const keysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (keysJson) {
+    try {
+      const keys = JSON.parse(keysJson) as Record<string, string>;
+      if (typeof keys["default"] === "string") return keys["default"];
+    } catch { /* fall through to legacy key */ }
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+}
+
 export function getServiceClient() {
   const url = Deno.env.get("SUPABASE_URL");
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const key = getSecretKey();
   if (!url || !key) throw new Error("SERVICE_CONFIGURATION_MISSING");
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },

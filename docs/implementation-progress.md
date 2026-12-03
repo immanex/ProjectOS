@@ -66,6 +66,10 @@
 - **Accept invitation page** at `/accept-invite?token=...` (token-based, email-verified, single-use, requires sign-in) — commit `0bcc14b`
 - **Member management UI** (Settings page: view members, change roles [owner only], remove members [owner/admin], transfer ownership [owner only]) — commit `0bcc14b`
 
+### Infrastructure
+
+- Supabase publishable/secret key migration: frontend client (`src/lib/supabase.ts`), AI tab (`project-ai-tab.tsx`), Edge Function shared clients (`ai.ts`, `notion-auth.ts`, `files.ts`), and RLS test harness (`tests/rls.integration.ts`) all support the new key names (`VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`) with legacy fallbacks. `.env.example` updated. See `docs/DEPLOYMENT.md` for the key migration guide.
+
 ### Documentation
 
 - README.md: hosted Supabase setup, Vercel deployment, invitation flow, verification status, release gates — commit `2eef905`
@@ -148,5 +152,5 @@ These checks cover frontend tests, Edge Function source typing/linting, and buil
 ### Configuration required for deployment
 
 - See `docs/DEPLOYMENT.md` for the complete checklist
-- Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+- Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (or legacy `VITE_SUPABASE_ANON_KEY`)
 - Edge Functions: 11 secrets documented in DEPLOYMENT.md

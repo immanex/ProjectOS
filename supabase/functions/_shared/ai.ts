@@ -60,11 +60,25 @@ export function optionsResponse(request: Request) {
   return new Response(null, { status: cors.allowed ? 204 : 403, headers: cors.headers });
 }
 
+// Read the publishable key from the new SUPABASE_PUBLISHABLE_KEYS JSON env var
+// (auto-injected by Supabase into Edge Functions) or fall back to the legacy
+// SUPABASE_ANON_KEY for local Supabase CLI stacks not yet on new keys.
+function getPublishableKey(): string | undefined {
+  const keysJson = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+  if (keysJson) {
+    try {
+      const keys = JSON.parse(keysJson) as Record<string, string>;
+      if (typeof keys["default"] === "string") return keys["default"];
+    } catch { /* fall through to legacy key */ }
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY");
+}
+
 export async function authorizeUser(request: Request): Promise<AuthorizedRequest | null> {
   const authorization = request.headers.get("authorization");
   const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   const url = Deno.env.get("SUPABASE_URL");
-  const publicKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  const publicKey = getPublishableKey();
   if (!accessToken || !url || !publicKey) return null;
   const client = createClient(url, publicKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },

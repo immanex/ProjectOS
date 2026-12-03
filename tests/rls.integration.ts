@@ -3,11 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const url = process.env.TEST_SUPABASE_URL;
-const anonKey = process.env.TEST_SUPABASE_ANON_KEY;
-const serviceRoleKey = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
+const anonKey = process.env.TEST_SUPABASE_PUBLISHABLE_KEY ?? process.env.TEST_SUPABASE_ANON_KEY;
+const serviceRoleKey = process.env.TEST_SUPABASE_SECRET_KEY ?? process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
 
 if (!url || !anonKey || !serviceRoleKey) {
-  throw new Error("Set TEST_SUPABASE_URL, TEST_SUPABASE_ANON_KEY, and TEST_SUPABASE_SERVICE_ROLE_KEY to run local RLS tests.");
+  throw new Error(
+    "Set TEST_SUPABASE_URL and either TEST_SUPABASE_PUBLISHABLE_KEY or TEST_SUPABASE_ANON_KEY, " +
+    "and either TEST_SUPABASE_SECRET_KEY or TEST_SUPABASE_SERVICE_ROLE_KEY to run local RLS tests."
+  );
 }
 
 const hostname = new URL(url).hostname;

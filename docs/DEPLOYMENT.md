@@ -25,7 +25,8 @@ All items below must be complete before any production step is taken.
 | Variable | Description |
 |---|---|
 | `VITE_SUPABASE_URL` | Production Supabase project URL |
-| `VITE_SUPABASE_ANON_KEY` | Production Supabase anon key (safe to expose to browsers) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_...`) from Dashboard → Settings → API Keys. Safe for browsers. Replaces the legacy anon key. |
+| `VITE_SUPABASE_ANON_KEY` | Legacy fallback; keep set when using a local Supabase CLI stack that has not yet received publishable keys. Not required in production once `VITE_SUPABASE_PUBLISHABLE_KEY` is set. |
 
 ### Supabase Edge Function secrets
 
@@ -47,7 +48,28 @@ Set these via `supabase secrets set KEY=VALUE` or via the Supabase Dashboard →
 
 ---
 
-## 2. Database deployment
+## 2. Supabase API key migration
+
+Supabase is deprecating the legacy `anon` and `service_role` JWT-based keys in early 2027. ProjectOS already supports the new keys with legacy fallbacks.
+
+| Legacy key | New key | Where used |
+|---|---|---|
+| `anon` | Publishable key (`sb_publishable_...`) | Frontend — `VITE_SUPABASE_PUBLISHABLE_KEY` |
+| `service_role` | Secret key (`sb_secret_...`) | Edge Functions admin clients — read from `SUPABASE_SECRET_KEYS` (auto-injected by Supabase) |
+
+**To create the new keys:** Dashboard → Settings → API Keys → Publishable and secret API keys tab → Create new API keys (safe; adds keys alongside existing legacy keys).
+
+**Edge Functions:** Supabase automatically injects `SUPABASE_PUBLISHABLE_KEYS` and `SUPABASE_SECRET_KEYS` into every function environment. ProjectOS reads these by default and falls back to the legacy keys. No manual secret setting is needed for these two variables.
+
+**Frontend:** Set `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` or in Vercel project settings. The legacy `VITE_SUPABASE_ANON_KEY` still works as a fallback.
+
+**Security:** Publishable and secret keys are not JWTs. Send them on the `apikey` header only. User sessions are still JWTs issued by Supabase Auth — these are what enforce RLS policies. The publishable key only identifies the project, not the caller.
+
+**Deactivating legacy keys** (after all clients are migrated): Dashboard → Settings → API Keys → deactivate `anon` and `service_role`. This is reversible. Do not deactivate until all clients, CI/CD, and any mobile app versions still in use have been migrated.
+
+---
+
+## 3. Database deployment
 
 > **⚠️ NEVER reset or modify the production database without explicit written authorization from the project owner.**
 > **⚠️ Always back up the production database before applying any migrations.**
@@ -74,7 +96,7 @@ Set these via `supabase secrets set KEY=VALUE` or via the Supabase Dashboard →
 
 ---
 
-## 3. Edge Function deployment
+## 4. Edge Function deployment
 
 ```bash
 # Link the CLI to the production project (run once per machine)
@@ -99,7 +121,7 @@ After deploying, confirm each function appears in Dashboard → Edge Functions a
 
 ---
 
-## 4. Frontend deployment (Vercel)
+## 5. Frontend deployment (Vercel)
 
 1. Connect the GitHub repository to a new Vercel project.
 2. Set build settings:
@@ -108,14 +130,14 @@ After deploying, confirm each function appears in Dashboard → Edge Functions a
    - Output directory: `dist`
 3. Add environment variables in Vercel project settings:
    - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` (publishable key from Settings → API Keys; replaces the legacy anon key)
 4. Add the production URL to Supabase Auth → URL Configuration → Redirect URLs.
 5. Update `supabase/config.jsonc` → `auth.site_url` to the production URL for local dev reference.
 6. Trigger a deployment (push to main or deploy from the Vercel dashboard).
 
 ---
 
-## 5. Post-deployment verification
+## 6. Post-deployment verification
 
 Work through each item after every production deployment.
 
@@ -128,7 +150,7 @@ Work through each item after every production deployment.
 
 ---
 
-## 6. Rollback procedure
+## 7. Rollback procedure
 
 | Layer | Procedure |
 |---|---|
@@ -138,7 +160,7 @@ Work through each item after every production deployment.
 
 ---
 
-## 7. Explicitly prohibited without founder approval
+## 8. Explicitly prohibited without founder approval
 
 The following actions may not be taken without explicit written authorization from the project owner, regardless of technical access:
 
