@@ -17,6 +17,7 @@
 - Implemented workspace invitation UI with email-based invite generation, copyable invitation link at Settings → Members, and `/accept-invite?token=...` route that validates token authenticity and email match, requires sign-in, and joins the member to the workspace (single-use, email-verified).
 - Implemented workspace member management UI in Settings: view all members, change roles (owner only), remove members (owner/admin), transfer ownership with confirmation (owner only).
 - Updated README and progress documentation with local setup, configuration, current implementation, and verification limits.
+- Created production deployment guide (`docs/DEPLOYMENT.md`) with environment setup, database migration steps, Edge Function deployment, frontend deployment, post-deployment verification, rollback procedures, and explicit approval gates for destructive operations and public release.
 
 ## Verification completed
 
