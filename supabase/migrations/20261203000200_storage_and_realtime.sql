@@ -44,4 +44,29 @@ CREATE POLICY project_files_update_deny ON storage.objects
 CREATE POLICY project_files_delete_deny ON storage.objects
   FOR DELETE TO authenticated USING (false);
 
+CREATE OR REPLACE FUNCTION private.realtime_topic_project_id(p_topic text)
+RETURNS uuid
+LANGUAGE sql IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p_topic ~ '^project:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+      THEN substring(p_topic FROM 9)::uuid
+    ELSE NULL
+  END;
+$$;
+REVOKE ALL ON FUNCTION private.realtime_topic_project_id(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.realtime_topic_project_id(text) TO authenticated;
+
+-- Private Realtime topics use `project:<uuid>`. Joining is allowed only when
+-- the caller currently has the same project access enforced by table RLS.
+CREATE POLICY project_topic_read_authorized ON realtime.messages
+  FOR SELECT TO authenticated
+  USING (
+    (SELECT realtime.topic()) LIKE 'project:%'
+    AND private.can_access_project(
+      private.realtime_topic_project_id((SELECT realtime.topic()))
+    )
+  );
+
 ALTER PUBLICATION supabase_realtime ADD TABLE public.messages, public.tasks;

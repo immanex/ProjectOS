@@ -1,6 +1,6 @@
 # ProjectOS
 
-ProjectOS is a React, TypeScript, and Supabase application. The current implementation covers the authentication and workspace foundation; project pages, AI, integrations, and file upload are still in progress. `ProjectOS-MVP.html` is kept as a visual reference and is not used as application data.
+ProjectOS is a React, TypeScript, and Supabase application. It currently includes authentication, workspace and project navigation, server-backed project records, and draft AI query/extraction flows. The AI provider, database migrations, and RLS behavior still need local runtime verification. Notion synchronization and secure file upload are still in progress. `ProjectOS-MVP.html` is a visual reference only.
 
 ## Local setup
 
@@ -39,3 +39,18 @@ npm run test:rls
 ```
 
 The RLS test runner refuses non-local hostnames. Never use a production URL or production service key for local tests. No service-role key belongs in a `VITE_` variable or browser bundle.
+
+## AI Edge Functions
+
+`ai-query` streams answers from an OpenAI-compatible chat-completions endpoint. `ai-extract` reloads selected message IDs under the caller's current project access and returns validated task or decision proposals. Each proposal remains a draft until a member reviews and approves it in the interface. Both functions require a user JWT, use the caller-scoped Supabase client and RLS, check workspace AI settings, and share the database hourly limit.
+
+Set `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`, and `APP_BASE_URL` as Supabase Edge Function secrets. `AI_ENDPOINT_URL` must be the complete chat-completions URL and support streaming and JSON response mode. Keep these values in the Supabase secret manager; the browser only needs the public Supabase URL and anon key. No AI provider credentials are currently configured, so the interface returns a safe unavailable message until the secrets are set.
+
+The Edge Function source can be checked with Deno without starting Docker:
+
+```powershell
+deno check supabase/functions/ai-query/index.ts supabase/functions/ai-extract/index.ts
+deno lint supabase/functions/ai-query/index.ts supabase/functions/ai-extract/index.ts
+```
+
+Running or serving the functions against local Supabase still requires the local Supabase stack. The function configuration keeps JWT verification enabled for both endpoints.

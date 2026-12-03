@@ -245,12 +245,39 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
     expect(visibleProjectError).toBeNull();
     expect(visibleProject?.id).toBe(privateProjectId);
 
+    const sourceMessage = await alice.from("messages").insert({
+      project_id: privateProjectId,
+      body: "Convert this reviewed message into a task",
+    }).select("id").single();
+    expect(sourceMessage.error).toBeNull();
+    const convertedTask = await alice.from("tasks").insert({
+      project_id: privateProjectId,
+      title: "Reviewed message follow-up",
+      source_message_id: sourceMessage.data!.id,
+    }).select("source_message_id, assignee_id, creator_id").single();
+    expect(convertedTask.error).toBeNull();
+    expect(convertedTask.data).toEqual({
+      source_message_id: sourceMessage.data!.id,
+      assignee_id: null,
+      creator_id: aliceId,
+    });
+
     const validAssignee = await alice.from("tasks").insert({
       project_id: privateProjectId,
       title: "Authorized assignee fixture",
       assignee_id: bobId,
-    });
+    }).select("id").single();
     expect(validAssignee.error).toBeNull();
+    const assigneeComplete = await bob.from("tasks").update({ status: "completed" }).eq("id", validAssignee.data!.id);
+    expect(assigneeComplete.error).toBeNull();
+
+    const creatorTask = await alice.from("tasks").insert({
+      project_id: privateProjectId,
+      title: "Creator-only edit fixture",
+    }).select("id").single();
+    expect(creatorTask.error).toBeNull();
+    const nonAssigneeEdit = await bob.from("tasks").update({ title: "Unauthorized edit" }).eq("id", creatorTask.data!.id);
+    expect(nonAssigneeEdit.error).not.toBeNull();
   });
 
   it("blocks writes to archived projects and removes access after workspace membership revocation", async () => {

@@ -3,7 +3,13 @@ import { AuthGuard } from "@/auth/auth-guard";
 import { useAuth } from "@/auth/auth-context";
 import AuthPage from "@/pages/auth-page";
 import UpdatePasswordPage from "@/pages/update-password-page";
-import WorkspaceHome from "@/pages/workspace-home";
+import WorkspaceLayout from "@/layouts/workspace-layout";
+import DashboardPage from "@/pages/dashboard-page";
+import MyTasksPage from "@/pages/my-tasks-page";
+import AssistantPage from "@/pages/assistant-page";
+import IntegrationsPage from "@/pages/integrations-page";
+import SettingsPage from "@/pages/settings-page";
+import ProjectPage from "@/projects/project-page";
 
 function ConfigurationNotice() {
   return (
@@ -28,7 +34,15 @@ export default function App() {
       <Route path="/login" element={<AuthPage />} />
       <Route path="/update-password" element={<UpdatePasswordPage />} />
       <Route element={<AuthGuard />}>
-        <Route path="/" element={<WorkspaceHome />} />
+        <Route element={<WorkspaceLayout />}>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/tasks" element={<MyTasksPage />} />
+          <Route path="/assistant" element={<AssistantPage />} />
+          <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/projects/:projectId" element={<Navigate to="overview" replace />} />
+          <Route path="/projects/:projectId/:tab" element={<ProjectPage />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

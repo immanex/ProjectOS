@@ -441,7 +441,7 @@ The invite-member function verifies auth.uid() and current workspace role, norma
 
 ### Channel Scoping
 
-A private Realtime channel is scoped to one project. The browser subscribes only after the project route has loaded under current RLS authorization. Database policies use the same current project-access helper for messages and tasks. Realtime subscriptions are removed on project change, sign-out, or failed access revalidation. Workspace membership alone never grants access to a private project's channel.
+A private Realtime channel is scoped to `project:<project UUID>`. A SELECT policy on `realtime.messages` parses that topic and checks the same current project-access helper used by database RLS. The browser subscribes only after the project route has loaded under current RLS authorization. Database policies use the same current project-access helper for messages and tasks. Realtime subscriptions are removed on project change, sign-out, or failed access revalidation. Workspace membership alone never grants access to a private project's channel. Supabase caches channel authorization for a live connection, so the app also revalidates membership and removes the local subscription when access is revoked; the configured five-minute JWT lifetime bounds stale channel authorization between token refreshes.
 
 ### Ordering and Missed-Message Recovery
 

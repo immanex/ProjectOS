@@ -572,6 +572,11 @@ BEGIN
        OR OLD.last_synced_snapshot IS DISTINCT FROM NEW.last_synced_snapshot THEN
       RAISE EXCEPTION 'Task identity and synchronization fields are server managed' USING ERRCODE = '42501';
     END IF;
+    IF auth.uid() IS DISTINCT FROM OLD.creator_id
+       AND auth.uid() IS DISTINCT FROM OLD.assignee_id
+       AND NOT private.has_workspace_role(OLD.workspace_id, ARRAY['owner', 'admin']) THEN
+      RAISE EXCEPTION 'Only the task creator, assignee, or an authorized workspace admin can edit this task' USING ERRCODE = '42501';
+    END IF;
     IF OLD.deleted_at IS NOT NULL THEN
       RAISE EXCEPTION 'Deleted tasks cannot be edited' USING ERRCODE = '23514';
     END IF;
