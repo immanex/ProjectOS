@@ -10,6 +10,7 @@ import AssistantPage from "@/pages/assistant-page";
 import IntegrationsPage from "@/pages/integrations-page";
 import SettingsPage from "@/pages/settings-page";
 import ProjectPage from "@/projects/project-page";
+import NotionOAuthCallbackPage from "@/pages/notion-oauth-callback-page";
 
 function ConfigurationNotice() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
       <Route path="/login" element={<AuthPage />} />
       <Route path="/update-password" element={<UpdatePasswordPage />} />
       <Route element={<AuthGuard />}>
+        <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
         <Route element={<WorkspaceLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/tasks" element={<MyTasksPage />} />

@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-import-prefix
 import { createClient, type SupabaseClient, type User } from "npm:@supabase/supabase-js@2.120.0";
 
 export type AuthorizedRequest = { client: SupabaseClient; user: User };

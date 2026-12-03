@@ -200,7 +200,7 @@ export default function ProjectTasksTab({ currentUserId }: { currentUserId: stri
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
-                        {editable && project.status === "active" && !task.is_external && (
+                        {editable && project.status === "active" && (
                           <select aria-label={`Change status for ${task.title}`} className="max-w-28 rounded-md border border-[#34435d] bg-[#0d1523] px-2 py-1.5 text-[10px] text-[#dbe3f5]" onChange={(event) => void updateTask(task, { status: event.target.value as Task["status"] })} value={task.status}>
                             {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
                           </select>

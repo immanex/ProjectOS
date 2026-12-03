@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarClock, CheckCircle2, FolderKanban, ListTodo, Plus } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useAuth } from "@/auth/auth-context";
@@ -30,6 +30,15 @@ function MetricCard({ label, value, detail, icon: Icon }: { label: string; value
 export default function DashboardPage() {
   const { user } = useAuth();
   const { workspace, workspaceId, projects, role, loading: workspaceLoading, openProjectDialog } = useWorkspace();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const deletionState = location.state as { projectDeleted?: unknown; pendingCleanupCount?: unknown } | null;
+  const deletionNotice = typeof deletionState?.projectDeleted === "string"
+    ? {
+      projectName: deletionState.projectDeleted,
+      pendingCleanupCount: typeof deletionState.pendingCleanupCount === "number" ? deletionState.pendingCleanupCount : 0,
+    }
+    : null;
 
   const tasksQuery = useQuery({
     queryKey: ["workspace-tasks", workspaceId],
@@ -72,6 +81,15 @@ export default function DashboardPage() {
           </button>
         )}
       </section>
+
+      {deletionNotice && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#3e604e] bg-[#1c352d] px-4 py-3 text-sm text-[#bcebd2]" role="status">
+          <p>Deleted project “{deletionNotice.projectName}”. {deletionNotice.pendingCleanupCount > 0
+            ? <>{deletionNotice.pendingCleanupCount} file cleanup {deletionNotice.pendingCleanupCount === 1 ? "job remains" : "jobs remain"}. <Link className="font-bold underline" to="/settings">Retry in Settings</Link>.</>
+            : "Its stored files were removed."}</p>
+          <button className="text-xs font-bold underline" onClick={() => navigate(location.pathname, { replace: true, state: null })} type="button">Dismiss</button>
+        </div>
+      )}
 
       {tasksQuery.isError && <p className="mb-5 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">Task totals couldn't load. Project and task data remains available in its own view.</p>}
 

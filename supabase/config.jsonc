@@ -8,7 +8,18 @@
 
   "functions": {
     "ai-query": { "verify_jwt": true },
-    "ai-extract": { "verify_jwt": true }
+    "ai-extract": { "verify_jwt": true },
+    "notion-oauth-start": { "verify_jwt": true },
+    "notion-oauth-complete": { "verify_jwt": true },
+    "notion-data-sources": { "verify_jwt": true },
+    "notion-map-source": { "verify_jwt": true },
+    "notion-sync": { "verify_jwt": true },
+    "notion-resolve-conflict": { "verify_jwt": true },
+    "notion-retry-create": { "verify_jwt": true },
+    "notion-disconnect": { "verify_jwt": true },
+    "file-upload": { "verify_jwt": true },
+    "file-delete": { "verify_jwt": true },
+    "file-cleanup-retry": { "verify_jwt": true }
   },
 
   "api": {

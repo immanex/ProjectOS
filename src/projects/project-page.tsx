@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, Archive, CalendarDays, Pencil, RotateCcw, Users } from "lucide-react";
+import { ArrowLeft, Archive, CalendarDays, Pencil, RotateCcw, Trash2, Users } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
-import { Link, Navigate, NavLink, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import { useAuth } from "@/auth/auth-context";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -96,9 +96,11 @@ export default function ProjectPage() {
   const { user } = useAuth();
   const { workspaceId, role } = useWorkspace();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [deletePending, setDeletePending] = useState(false);
 
   const projectQuery = useQuery({
     queryKey: ["project", workspaceId, projectId],
@@ -128,6 +130,50 @@ export default function ProjectPage() {
       projectQuery.refetch(),
       queryClient.invalidateQueries({ queryKey: ["projects", workspaceId] }),
     ]);
+  }
+
+  async function deleteProject(project: ProjectRecord) {
+    const confirmed = window.confirm(
+      `Permanently delete “${project.name}” and its ProjectOS records? Files will be removed from Storage. Pages in Notion will remain in Notion.`,
+    );
+    if (!confirmed) return;
+    setActionError("");
+    setDeletePending(true);
+    const client = getSupabaseClient();
+    let pendingCleanupCount = 0;
+    try {
+      const { data: queuedCount, error } = await client.rpc("delete_project", { p_project_id: project.id });
+      if (error) {
+        setActionError("We couldn't delete this project. Check your workspace role and try again.");
+        return;
+      }
+      const { data: cleanupJobs, error: cleanupQueryError } = await client.from("file_cleanup_operations")
+        .select("id")
+        .eq("project_id", project.id)
+        .eq("workspace_id", project.workspace_id)
+        .eq("status", "queued");
+      if (cleanupQueryError) {
+        pendingCleanupCount = typeof queuedCount === "number" ? queuedCount : 0;
+      } else {
+        for (let index = 0; index < cleanupJobs.length; index += 5) {
+          const batch = cleanupJobs.slice(index, index + 5);
+          const results = await Promise.all(batch.map((job) => client.functions.invoke("file-cleanup-retry", { body: { operationId: job.id } })));
+          pendingCleanupCount += results.filter(({ data, error: cleanupError }) => cleanupError || data?.error || data?.cleanupPending).length;
+        }
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["projects", project.workspace_id] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-tasks", project.workspace_id] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-file-cleanups", project.workspace_id] }),
+        queryClient.invalidateQueries({ queryKey: ["project", project.workspace_id, project.id] }),
+      ]);
+      navigate("/", { replace: true, state: { projectDeleted: project.name, pendingCleanupCount } });
+    } catch {
+      setActionError("The project was deleted, but file cleanup status could not be confirmed. Check Settings for pending cleanup jobs.");
+      await queryClient.invalidateQueries({ queryKey: ["projects", project.workspace_id] });
+    } finally {
+      setDeletePending(false);
+    }
   }
 
   if (!projectTabs.some((item) => item.key === tab)) return <Navigate replace to={`/projects/${projectId}/overview`} />;
@@ -160,6 +206,9 @@ export default function ProjectPage() {
               <button className="inline-flex items-center gap-2 rounded-lg border border-[#32405c] bg-[#172137] px-3 py-2 text-xs font-semibold text-[#cbd5ed] hover:bg-[#27354d]" onClick={() => setEditOpen(true)} type="button"><Pencil size={14} /> Edit</button>
               <button className="inline-flex items-center gap-2 rounded-lg border border-[#32405c] bg-[#172137] px-3 py-2 text-xs font-semibold text-[#cbd5ed] hover:bg-[#27354d]" onClick={() => void setProjectStatus(project.status === "active" ? "archived" : "active")} type="button">
                 {project.status === "active" ? <Archive size={14} /> : <RotateCcw size={14} />}{project.status === "active" ? "Archive" : "Restore"}
+              </button>
+              <button className="inline-flex items-center gap-2 rounded-lg border border-[#743749] bg-[#351f2b] px-3 py-2 text-xs font-semibold text-[#ffd0d8] hover:bg-[#4b2939] disabled:opacity-60" disabled={deletePending} onClick={() => void deleteProject(project)} type="button">
+                {deletePending ? <RotateCcw className="animate-spin" size={14} /> : <Trash2 size={14} />}Delete
               </button>
             </div>
           )}

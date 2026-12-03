@@ -1,55 +1,46 @@
 # ProjectOS implementation progress
 
 **Updated:** December 3, 2026
-**Current milestone:** Milestone 3 — AI Project Intelligence (implementation in progress)
-**Overall status:** The repository now has a working frontend foundation, server-backed project workspace features, and AI Edge Function source. The database and Edge Functions have not run against a local Supabase stack. The product is not complete.
+**Current milestone:** Milestone 5 — Files and interface finishing
+**Overall status:** Core features across Milestones 1–5 have source implementations. Some planned workspace administration and verification work remains. PostgreSQL migrations, authenticated RLS behavior, and Edge Functions still need runtime verification against local Supabase. The product is not complete.
 
 ## Implemented
 
-- Audited the workspace and prototype, corrected the requirements and design, created the six security-first milestones, and initialized Git on `main`. The bootstrap commit is `ec66c4c`; implementation after that commit is uncommitted.
-- Added the pinned React 18, TypeScript 6, Vite 8, Tailwind 4, Supabase JS, React Router, TanStack Query, Zustand, React Hook Form, Zod, Vitest, Playwright, and fast-check toolchain.
-- Implemented Supabase sign-up, sign-in, email confirmation, password recovery and update, guarded routes, workspace creation and switching, and authenticated cache clearing.
-- Authored versioned Supabase migrations for workspace and project data, RLS, composite project/source constraints, role and owner operations, invitation tokens, audit records, write and AI rate limits, Storage policy, and private Realtime channels. These SQL migrations remain unverified against PostgreSQL.
-- Added a disposable local JWT/RLS suite covering workspace isolation, private projects, role escalation, invitation replay and email binding, identity spoofing, invalid references, task permissions, archived writes, membership revocation, and atomic rate limits.
-- Built the responsive workspace shell, dashboard, project creation/edit/archive/restore, private project membership management, and all six project routes. Dashboard and project pages read Supabase records rather than prototype data.
-- Added project chat history/reconnect recovery, private Realtime subscriptions, message tombstones, reviewed message-to-task conversion, task and decision records, My Tasks, file metadata and signed downloads, workspace settings, and integration status views.
-- Added `ai-query` and `ai-extract` Edge Functions. They use the caller's JWT and RLS, verify project and workspace state, share the atomic AI limit, bound context and output, keep provider secrets server-side, and return safe errors. Extraction reloads message IDs and only proposes source-backed actions; each database write requires member approval.
-- Added AI query streaming and proposal review UI. The review form lets users edit, approve, or reject each task or decision proposal before a separate authorized insert.
+- Audited the prototype and specifications, established the six security-first milestones, and initialized Git on `main`. The bootstrap commit is `ec66c4c`; subsequent implementation is uncommitted.
+- Added Supabase authentication, workspace creation and switching, project creation/edit/archive/restore/delete, private project membership, and workspace settings.
+- Authored migrations for workspace and project records, RLS, audit and rate limits, invitations, private Realtime, integrations, Notion OAuth and mappings, conflict-aware sync/outbox operations, secure file cleanup, upload rate limits, and project deletion. Migrations `20261203000100` through `20261203000600` are not yet applied to PostgreSQL.
+- Implemented project chat with reconnect history, reviewed message-to-task conversion, tasks, My Tasks, decisions, and private Realtime channels.
+- Added `ai-query` and `ai-extract` Edge Functions and review UI. Context is loaded under the caller's current access, output is bounded and validated, and proposals require human approval before writes.
+- Implemented Notion OAuth, encrypted credentials, source and property mapping, manual import, conflict review, durable write-back, ambiguous-create reconciliation, and disconnect that preserves local tasks.
+- Implemented private file upload and deletion through authenticated Edge Functions. Uploads have a server-side 10 MiB maximum, byte sniffing, safe names, server-generated paths, and a per-user rate limit. Downloads are short-lived and attachment-disposition. Failed upload, file deletion, and project deletion jobs are durable and have user/admin retry controls.
+- Added project deletion that queues file cleanup before removing local project records. Workspace Settings exposes pending cleanup jobs after a project is gone.
+- Updated README and progress documentation with local setup, configuration, current implementation, and verification limits.
 
 ## Verification completed
 
-- `npm run typecheck` — passed.
-- `npm run lint` — passed with no warnings.
-- `npm run test:run` — passed: 14 tests across 5 files.
-- `npx --yes deno check supabase/functions/ai-query/index.ts supabase/functions/ai-extract/index.ts` — passed.
-- `npx --yes deno lint supabase/functions/ai-query/index.ts supabase/functions/ai-extract/index.ts` — passed.
-- `npm run build` — passed after the latest UI and Edge Function changes.
-- `npm audit` — passed: 0 vulnerabilities.
+- `npm run lint` — passed.
+- `npm run test:run` — passed: 25 tests across 8 files.
+- `npm run build` — passed. Vite reports the main minified chunk is slightly above 500 kB.
+- `npm audit --audit-level=low` — passed: 0 vulnerabilities.
+- Deno check — passed for all 13 AI, Notion, and file Edge Function entrypoints.
+- Deno lint — passed for 24 shared and Edge Function source files.
+- `git diff --check` — passed.
 
-## Verification blocked or not yet run
+These checks cover frontend tests and Edge Function source typing/linting. They do not prove SQL behavior or live provider behavior.
 
-- `npm run supabase:start` cannot run because Docker or a compatible container runtime is not installed. The migrations, SQL lint, Edge Function local runtime, and authenticated RLS suite therefore have not run.
-- No hosted Supabase project, service credentials, AI provider, or Notion account has been used. There is no live AI or Notion verification.
-- Playwright end-to-end, accessibility, responsive, and full cross-provider scenarios have not been added or run.
-- Deno checks cover Edge Function source typing and linting; the handlers have not been exercised against local Supabase or a provider.
+## Not yet verified
 
-## Current gaps
+- Docker and a compatible container runtime are unavailable in this environment. The local Supabase stack, PostgreSQL migrations, SQL lint, Storage policies, and Edge Function runtime have not run.
+- `npm run test:rls` has not run. The RLS suite now includes Notion, file access/cleanup, rate-limit, and project deletion cases, but requires isolated local Supabase keys.
+- No live Notion account, AI provider credentials, hosted database, production service, or deployment was used.
+- Playwright end-to-end, accessibility, and responsive checks have not run.
+- A scheduled cleanup worker is not configured. Failed cleanup operations remain hidden from file reads and can be retried by the requester or a workspace owner/admin in the UI.
 
-- Project deletion and its file cleanup flow are not implemented. Secure upload, server-side byte validation, deletion, and reliable Storage cleanup remain for Milestone 5; the current Files tab is metadata and signed-download only.
-- Workspace invitation UI and delivery, member role/owner administration UI, and project deletion audit coverage are incomplete.
-- AI provider secrets are unconfigured. AI query/extraction cannot return live model responses until secrets are configured and Edge Functions are served or deployed.
-- Notion OAuth, provider adapter registration, encrypted credentials, manual conflict-aware sync, durable write-back, and disconnect are not implemented.
-- Migration/RLS claims remain provisional until the local database applies cleanly and the real JWT matrix passes. Current client tests do not prove database authorization.
-- No full functional or production-readiness claim is made while database, RLS, and Edge Function runtime checks remain incomplete.
+## Remaining work and release gates
 
-## Configuration, deployment, and release
-
-- Local database, Storage, Realtime, RLS, and Edge Function runtime checks require Docker Desktop or a compatible runtime.
-- Browser configuration uses only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. AI and future integration secrets belong in Supabase Function secrets.
-- No production database, hosted service, or deployment was accessed. Production credentials and deployment approvals have not been supplied.
-- Public publication and applying the final AGPL-3.0 license remain gated on explicit founder approval.
-
-## Deferred functionality
-
-- Continuous Notion synchronization and additional provider adapters remain outside the manual conflict-aware synchronization milestone.
-- Production deployment, public release, and final license application have not been attempted.
+- Finish the workspace invitation UI/delivery and member role/owner administration UI; the database invitation and membership RPCs exist, but these management flows are incomplete.
+- Apply and validate migrations `20261203000100` through `20261203000600` in a disposable local PostgreSQL/Supabase stack, then run the authenticated RLS suite and fix any failures.
+- Exercise OAuth, sync, file upload/download/deletion, cleanup retry, project deletion, and workspace/project authorization in the local Edge Function runtime. Use separate mock/source checks and live provider checks.
+- Run the full Playwright and accessibility/responsive suites, add any missing coverage, and address the Vite chunk-size warning if needed.
+- Run secret scanning before release.
+- Public release, production deployment, and applying the final AGPL-3.0 license remain gated on founder approval. No production database has been accessed or modified.

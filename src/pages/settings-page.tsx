@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -12,6 +13,66 @@ const settingsSchema = z.object({
   assistant_disabled: z.boolean(),
 });
 type SettingsFields = z.infer<typeof settingsSchema>;
+
+type FileCleanupOperation = {
+  id: string;
+  project_id: string;
+  attempt_count: number;
+  created_at: string;
+};
+
+function PendingFileCleanups({ workspaceId }: { workspaceId: string }) {
+  const client = getSupabaseClient();
+  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState("");
+  const cleanupsQuery = useQuery({
+    queryKey: ["workspace-file-cleanups", workspaceId],
+    queryFn: async () => {
+      const { data, error } = await client.from("file_cleanup_operations")
+        .select("id, project_id, attempt_count, created_at")
+        .eq("workspace_id", workspaceId)
+        .eq("status", "queued")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data as FileCleanupOperation[];
+    },
+  });
+  const retryMutation = useMutation({
+    mutationFn: async (operationId: string) => {
+      const { data, error } = await client.functions.invoke("file-cleanup-retry", { body: { operationId } });
+      if (error || data?.error) throw new Error("CLEANUP_RETRY_FAILED");
+      return Boolean(data?.cleanupPending);
+    },
+    onSuccess: async (stillPending) => {
+      setNotice(stillPending ? "Storage cleanup is still pending." : "Storage cleanup completed.");
+      await queryClient.invalidateQueries({ queryKey: ["workspace-file-cleanups", workspaceId] });
+    },
+    onError: () => setNotice("Cleanup could not be retried. You can try again later."),
+  });
+
+  if (cleanupsQuery.data?.length === 0 && !cleanupsQuery.isError) return null;
+  return (
+    <section className="mt-5 rounded-xl border border-[#69552f] bg-[#30291d] p-5">
+      <h2 className="text-sm font-bold text-[#ffe2a8]">Pending file cleanup</h2>
+      <p className="mt-1 text-xs leading-5 text-[#c9b98f]">Deleted project files are hidden. Retry removes any stored copies left by a failed cleanup.</p>
+      {cleanupsQuery.isLoading && <p className="mt-3 text-xs text-[#c9b98f]" role="status">Loading cleanup jobs…</p>}
+      {cleanupsQuery.isError && <p className="mt-3 text-xs text-[#e9b9c4]" role="alert">Cleanup status is unavailable. Refresh this page to try again.</p>}
+      {cleanupsQuery.data && cleanupsQuery.data.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {cleanupsQuery.data.map((operation) => (
+            <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#51452c] bg-[#241f17] px-3 py-2.5" key={operation.id}>
+              <div><p className="text-xs font-semibold text-[#eee2c6]">Project file cleanup</p><p className="mt-1 text-[10px] text-[#b9aa83]">Attempt {operation.attempt_count + 1} · {new Date(operation.created_at).toLocaleDateString()}</p></div>
+              <button className="inline-flex items-center gap-1.5 rounded-md border border-[#69552f] px-2.5 py-1.5 text-xs font-semibold text-[#ffe2a8] hover:bg-[#39311f] disabled:opacity-60" disabled={retryMutation.isPending} onClick={() => retryMutation.mutate(operation.id)} type="button">
+                {retryMutation.isPending ? <LoaderCircle className="animate-spin" size={12} /> : <RotateCw size={12} />} Retry
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {notice && <p className="mt-3 text-xs text-[#ddd1b4]" role="status">{notice}</p>}
+    </section>
+  );
+}
 
 function WorkspaceSettingsForm({ workspaceId, name, description, assistantDisabled, canManage }: {
   workspaceId: string;
@@ -75,6 +136,7 @@ export default function SettingsPage() {
         <h2 className="mb-5 text-sm font-bold text-[#eff4ff]">{workspace.name}</h2>
         <WorkspaceSettingsForm assistantDisabled={workspace.assistant_disabled} canManage={canManage} description={workspace.description} key={workspace.id} name={workspace.name} workspaceId={workspace.id} />
       </section>
+      <PendingFileCleanups workspaceId={workspace.id} />
       <section className="mt-5 rounded-xl border border-[#26344a] bg-[#121a29] p-5">
         <h2 className="text-sm font-bold text-[#eff4ff]">Your access</h2>
         <p className="mt-2 text-xs leading-5 text-[#8c9ab2]">You are a <span className="font-semibold capitalize text-[#c1b8ff]">{role ?? "member"}</span> in this workspace. Private projects require explicit project membership for every workspace role.</p>

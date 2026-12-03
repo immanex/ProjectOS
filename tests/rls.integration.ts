@@ -156,6 +156,417 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
     expect(aliceId).not.toBe(bobId);
   });
 
+  it("restricts file metadata and Storage reads, and queues authorized cleanup", async () => {
+    for (let upload = 0; upload < 10; upload += 1) {
+      const rateResult = await alice.rpc("consume_file_upload_rate_limit");
+      expect(rateResult.error).toBeNull();
+    }
+    const limitedUpload = await alice.rpc("consume_file_upload_rate_limit");
+    expect(limitedUpload.error?.code).toBe("P0001");
+
+    const storagePath = `${aliceWorkspaceId}/${privateProjectId}/${randomUUID()}`;
+    const orphanPath = `${aliceWorkspaceId}/${privateProjectId}/${randomUUID()}`;
+    const fileBytes = new TextEncoder().encode("%PDF-1.7\nLocal file security fixture");
+
+    const directMetadataInsert = await alice.from("files").insert({
+      project_id: privateProjectId,
+      workspace_id: aliceWorkspaceId,
+      uploader_id: aliceId,
+      original_name: "forged.pdf",
+      storage_path: storagePath,
+      size_bytes: fileBytes.byteLength,
+      verified_mime_type: "application/pdf",
+    });
+    expect(directMetadataInsert.error).not.toBeNull();
+    const directCleanupInsert = await alice.from("file_cleanup_operations").insert({
+      project_id: privateProjectId,
+      workspace_id: aliceWorkspaceId,
+      storage_path: storagePath,
+      requested_by: aliceId,
+    });
+    expect(directCleanupInsert.error).not.toBeNull();
+
+    const directStorageUpload = await alice.storage.from("project-files").upload(orphanPath, fileBytes, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    expect(directStorageUpload.error).not.toBeNull();
+
+    const { data: orphanObject, error: orphanUploadError } = await admin.storage.from("project-files").upload(orphanPath, fileBytes, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    expect(orphanUploadError).toBeNull();
+    const hiddenOrphan = await alice.storage.from("project-files").download(orphanPath);
+    expect(hiddenOrphan.data).toBeNull();
+    expect(hiddenOrphan.error).not.toBeNull();
+
+    const { data: storedObject, error: storedUploadError } = await admin.storage.from("project-files").upload(storagePath, fileBytes, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    expect(storedUploadError).toBeNull();
+    const { data: file, error: metadataError } = await admin.from("files").insert({
+      project_id: privateProjectId,
+      workspace_id: aliceWorkspaceId,
+      uploader_id: aliceId,
+      original_name: "rls-fixture.pdf",
+      storage_path: storagePath,
+      size_bytes: fileBytes.byteLength,
+      verified_mime_type: "application/pdf",
+    }).select("id").single();
+    expect(metadataError).toBeNull();
+    expect(file).toBeTruthy();
+
+    const readableByOwner = await alice.storage.from("project-files").download(storagePath);
+    expect(readableByOwner.error).toBeNull();
+    expect(readableByOwner.data).toBeTruthy();
+    const hiddenFromOtherWorkspace = await bob.storage.from("project-files").download(storagePath);
+    expect(hiddenFromOtherWorkspace.data).toBeNull();
+    expect(hiddenFromOtherWorkspace.error).not.toBeNull();
+    const unrelatedCleanup = await bob.rpc("request_file_cleanup", { p_file_id: file!.id });
+    expect(unrelatedCleanup.error).not.toBeNull();
+
+    const cleanupRequest = await alice.rpc("request_file_cleanup", { p_file_id: file!.id });
+    expect(cleanupRequest.error).toBeNull();
+    expect(typeof cleanupRequest.data).toBe("string");
+    const hiddenMetadata = await alice.from("files").select("id").eq("id", file!.id);
+    expect(hiddenMetadata.data).toEqual([]);
+    const hiddenDeletedObject = await alice.storage.from("project-files").download(storagePath);
+    expect(hiddenDeletedObject.data).toBeNull();
+    expect(hiddenDeletedObject.error).not.toBeNull();
+    const ownCleanup = await alice.from("file_cleanup_operations").select("id, status")
+      .eq("id", cleanupRequest.data).single();
+    expect(ownCleanup.error).toBeNull();
+    expect(ownCleanup.data?.status).toBe("queued");
+    const otherUserCleanup = await bob.from("file_cleanup_operations").select("id")
+      .eq("id", cleanupRequest.data);
+    expect(otherUserCleanup.error).toBeNull();
+    expect(otherUserCleanup.data).toEqual([]);
+    const { error: removeError } = await admin.storage.from("project-files").remove([storagePath, orphanPath]);
+    expect(removeError).toBeNull();
+    const { error: recordError } = await admin.rpc("record_file_cleanup_result", {
+      p_operation_id: cleanupRequest.data,
+      p_success: true,
+      p_safe_error_code: null,
+    });
+    expect(recordError).toBeNull();
+    const completedOperation = await admin.from("file_cleanup_operations").select("status, attempt_count")
+      .eq("id", cleanupRequest.data).single();
+    expect(completedOperation.data).toMatchObject({ status: "succeeded", attempt_count: 0 });
+    expect(orphanObject).toBeTruthy();
+    expect(storedObject).toBeTruthy();
+  });
+
+  it("deletes projects atomically and retains Storage cleanup after project removal", async () => {
+    const project = await createProject(alice, aliceWorkspaceId, "Project deletion fixture", "workspace-visible");
+    const storagePath = `${aliceWorkspaceId}/${project.id}/${randomUUID()}`;
+    const bytes = new TextEncoder().encode("%PDF-1.7\nProject deletion cleanup fixture");
+    const { error: uploadError } = await admin.storage.from("project-files").upload(storagePath, bytes, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    expect(uploadError).toBeNull();
+    const { error: fileError } = await admin.from("files").insert({
+      project_id: project.id,
+      workspace_id: aliceWorkspaceId,
+      uploader_id: aliceId,
+      original_name: "delete-project.pdf",
+      storage_path: storagePath,
+      size_bytes: bytes.byteLength,
+      verified_mime_type: "application/pdf",
+    });
+    expect(fileError).toBeNull();
+
+    const { data: parentMessage, error: parentMessageError } = await alice.from("messages")
+      .insert({ project_id: project.id, body: "Project deletion parent" }).select("id").single();
+    expect(parentMessageError).toBeNull();
+    const { data: childMessage, error: childMessageError } = await alice.from("messages")
+      .insert({ project_id: project.id, body: "Project deletion reply", source_message_id: parentMessage!.id }).select("id").single();
+    expect(childMessageError).toBeNull();
+    const { data: task, error: taskError } = await alice.from("tasks")
+      .insert({ project_id: project.id, title: "Project deletion task", source_message_id: parentMessage!.id }).select("id").single();
+    expect(taskError).toBeNull();
+    const { data: decision, error: decisionError } = await alice.from("decisions")
+      .insert({ project_id: project.id, title: "Project deletion decision", rationale: "Test cleanup", source_message_id: parentMessage!.id }).select("id").single();
+    expect(decisionError).toBeNull();
+
+    const unauthorizedDelete = await bob.rpc("delete_project", { p_project_id: project.id });
+    expect(unauthorizedDelete.error).not.toBeNull();
+    const deleteResult = await alice.rpc("delete_project", { p_project_id: project.id });
+    expect(deleteResult.error).toBeNull();
+    expect(deleteResult.data).toBe(1);
+    const removedProject = await alice.from("projects").select("id").eq("id", project.id).maybeSingle();
+    expect(removedProject.data).toBeNull();
+    const removedTask = await alice.from("tasks").select("id").eq("id", task!.id);
+    const removedDecision = await alice.from("decisions").select("id").eq("id", decision!.id);
+    const removedMessages = await alice.from("messages").select("id").in("id", [parentMessage!.id, childMessage!.id]);
+    expect(removedTask.data).toEqual([]);
+    expect(removedDecision.data).toEqual([]);
+    expect(removedMessages.data).toEqual([]);
+
+    const queuedCleanup = await alice.from("file_cleanup_operations").select("id, status")
+      .eq("project_id", project.id).eq("status", "queued").single();
+    expect(queuedCleanup.error).toBeNull();
+    const removedObject = await alice.storage.from("project-files").download(storagePath);
+    expect(removedObject.data).toBeNull();
+    expect(removedObject.error).not.toBeNull();
+    const { error: storageRemoveError } = await admin.storage.from("project-files").remove([storagePath]);
+    expect(storageRemoveError).toBeNull();
+    const { error: cleanupResultError } = await admin.rpc("record_file_cleanup_result", {
+      p_operation_id: queuedCleanup.data!.id,
+      p_success: true,
+      p_safe_error_code: null,
+    });
+    expect(cleanupResultError).toBeNull();
+    const completedCleanup = await admin.from("file_cleanup_operations").select("status")
+      .eq("id", queuedCleanup.data!.id).single();
+    expect(completedCleanup.data?.status).toBe("succeeded");
+  });
+
+  it("binds Notion OAuth state, protects credentials, and records imported and outbound task operations", async () => {
+    const stateHash = randomUUID().replaceAll("-", "").repeat(2);
+    const stateCreate = await alice.rpc("create_notion_oauth_state", {
+      p_workspace_id: aliceWorkspaceId,
+      p_state_hash: stateHash,
+    });
+    expect(stateCreate.error).toBeNull();
+
+    const otherUserConsume = await bob.rpc("consume_notion_oauth_state", { p_state_hash: stateHash });
+    expect(otherUserConsume.error).not.toBeNull();
+    const stateConsume = await alice.rpc("consume_notion_oauth_state", { p_state_hash: stateHash });
+    expect(stateConsume.error).toBeNull();
+    const stateReplay = await alice.rpc("consume_notion_oauth_state", { p_state_hash: stateHash });
+    expect(stateReplay.error).not.toBeNull();
+
+    const providerWorkspaceId = `notion-${randomUUID()}`;
+    const storedConnection = await alice.rpc("store_notion_connection", {
+      p_workspace_id: aliceWorkspaceId,
+      p_provider_account_id: providerWorkspaceId,
+      p_account_name: "Local test Notion workspace",
+      p_ciphertext: `\\x${"ab".repeat(32)}`,
+      p_nonce: `\\x${"cd".repeat(12)}`,
+      p_authentication_tag: `\\x${"ef".repeat(16)}`,
+      p_key_version: "v1",
+      p_expires_at: null,
+    });
+    expect(storedConnection.error).toBeNull();
+    const connectionId = storedConnection.data as string;
+
+    const hiddenConnection = await bob.from("integration_connections").select("id").eq("id", connectionId);
+    expect(hiddenConnection.error).toBeNull();
+    expect(hiddenConnection.data).toEqual([]);
+    const protectedCredentials = await alice.from("integration_credentials").select("connection_id").eq("connection_id", connectionId);
+    expect(protectedCredentials.error).not.toBeNull();
+
+    const unauthorizedConnect = await bob.rpc("store_notion_connection", {
+      p_workspace_id: aliceWorkspaceId,
+      p_provider_account_id: providerWorkspaceId,
+      p_account_name: "Unauthorized",
+      p_ciphertext: `\\x${"11".repeat(32)}`,
+      p_nonce: `\\x${"22".repeat(12)}`,
+      p_authentication_tag: `\\x${"33".repeat(16)}`,
+      p_key_version: "v1",
+      p_expires_at: null,
+    });
+    expect(unauthorizedConnect.error).not.toBeNull();
+
+    const fieldMapping = {
+      title: "title-property",
+      description: "description-property",
+      status: "status-property",
+      priority: "priority-property",
+      deadline: "deadline-property",
+      sync_marker: "marker-property",
+    };
+    const mapped = await alice.rpc("save_notion_mapping", {
+      p_project_id: privateProjectId,
+      p_connection_id: connectionId,
+      p_data_source_id: `notion-source-${randomUUID()}`,
+      p_field_mapping: fieldMapping,
+    });
+    expect(mapped.error).toBeNull();
+    const mappingId = mapped.data as string;
+
+    const unauthorizedMapping = await bob.rpc("save_notion_mapping", {
+      p_project_id: privateProjectId,
+      p_connection_id: connectionId,
+      p_data_source_id: "forged-source",
+      p_field_mapping: { title: "title-property" },
+    });
+    expect(unauthorizedMapping.error).not.toBeNull();
+
+    const directExternalInsert = await alice.from("tasks").insert({
+      project_id: privateProjectId,
+      title: "Local task with a forged provider identity",
+      is_external: true,
+      project_integration_id: mappingId,
+      external_record_id: "forged-page-id",
+      sync_status: "synced",
+    }).select("id, is_external, project_integration_id, external_record_id, sync_status").single();
+    expect(directExternalInsert.error).toBeNull();
+    expect(directExternalInsert.data).toMatchObject({
+      is_external: false,
+      project_integration_id: null,
+      external_record_id: null,
+      sync_status: null,
+    });
+
+    const unauthorizedClaim = await admin.rpc("claim_notion_operations", {
+      p_actor_id: bobId,
+      p_project_integration_id: mappingId,
+      p_limit: 10,
+    });
+    expect(unauthorizedClaim.error).not.toBeNull();
+    const claimedCreate = await admin.rpc("claim_notion_operations", {
+      p_actor_id: aliceId,
+      p_project_integration_id: mappingId,
+      p_limit: 10,
+    });
+    expect(claimedCreate.error).toBeNull();
+    const createOperation = (claimedCreate.data as { id: string; task_id: string; operation_type: string }[])
+      .find((operation) => operation.task_id === directExternalInsert.data!.id && operation.operation_type === "create");
+    expect(createOperation).toBeDefined();
+    const createdExternalId = `notion-created-${randomUUID()}`;
+    const createdResult = await admin.rpc("complete_notion_operation", {
+      p_actor_id: aliceId,
+      p_operation_id: createOperation!.id,
+      p_status: "succeeded",
+      p_external_record_id: createdExternalId,
+      p_remote_modified_at: "2026-12-03T10:01:00.000Z",
+    });
+    expect(createdResult.error).toBeNull();
+    const linkedLocalTask = await alice.from("tasks").select("id, is_external, external_record_id, sync_status")
+      .eq("id", directExternalInsert.data!.id).single();
+    expect(linkedLocalTask.data).toMatchObject({ is_external: true, external_record_id: createdExternalId, sync_status: "synced" });
+
+    const externalId = `notion-page-${randomUUID()}`;
+    const firstSnapshot = {
+      external_record_id: createdExternalId,
+      title: "Local task with a forged provider identity",
+      description: null,
+      status: "todo",
+      priority: "medium",
+      deadline: null,
+      remote_modified_at: "2026-12-03T10:01:00.000Z",
+    };
+    const imported = await admin.rpc("apply_notion_sync_batch", {
+      p_actor_id: aliceId,
+      p_project_integration_id: mappingId,
+      p_records: [firstSnapshot, {
+        external_record_id: externalId,
+        title: "Imported Notion task",
+        description: "Imported body",
+        status: "todo",
+        priority: "medium",
+        deadline: null,
+        remote_modified_at: "2026-12-03T10:00:00.000Z",
+      }],
+      p_complete: true,
+      p_confirmed_deleted_ids: [],
+    });
+    expect(imported.error).toBeNull();
+    const importedTask = await alice.from("tasks").select("id, is_external, external_record_id, sync_status")
+      .eq("project_integration_id", mappingId).eq("external_record_id", externalId).single();
+    expect(importedTask.error).toBeNull();
+    expect(importedTask.data).toMatchObject({ is_external: true, external_record_id: externalId, sync_status: "synced" });
+
+    const localEdit = await alice.from("tasks").update({ title: "Locally edited imported task" })
+      .eq("id", importedTask.data!.id).select("sync_status").single();
+    expect(localEdit.error).toBeNull();
+    expect(localEdit.data?.sync_status).toBe("pending");
+    const durableUpdates = await admin.from("integration_sync_operations").select("operation_type, request_payload, status")
+      .eq("task_id", importedTask.data!.id).eq("operation_type", "update");
+    expect(durableUpdates.error).toBeNull();
+    expect(durableUpdates.data).toHaveLength(1);
+    expect(durableUpdates.data?.[0]?.request_payload).toMatchObject({ title: "Locally edited imported task" });
+
+    const remoteConflict = await admin.rpc("apply_notion_sync_batch", {
+      p_actor_id: aliceId,
+      p_project_integration_id: mappingId,
+      p_records: [firstSnapshot, {
+        external_record_id: externalId,
+        title: "Notion changed this task",
+        description: "Imported body",
+        status: "todo",
+        priority: "medium",
+        deadline: null,
+        remote_modified_at: "2026-12-03T10:05:00.000Z",
+      }],
+      p_complete: true,
+      p_confirmed_deleted_ids: [],
+    });
+    expect(remoteConflict.error).toBeNull();
+    const conflictedTask = await alice.from("tasks").select("sync_status, remote_conflict_snapshot")
+      .eq("id", importedTask.data!.id).single();
+    expect(conflictedTask.data?.sync_status).toBe("conflict");
+    expect(conflictedTask.data?.remote_conflict_snapshot).toMatchObject({ title: "Notion changed this task" });
+
+    const takeNotion = await admin.rpc("resolve_notion_task_conflict", {
+      p_actor_id: aliceId,
+      p_task_id: importedTask.data!.id,
+      p_resolution: "take_notion",
+      p_remote_record: {
+        external_record_id: externalId, title: "Notion changed this task", description: "Imported body",
+        status: "todo", priority: "medium", deadline: null, remote_modified_at: "2026-12-03T10:05:00.000Z",
+      },
+    });
+    expect(takeNotion.error).toBeNull();
+
+    const newLocalEdit = await alice.from("tasks").update({ status: "in_progress" })
+      .eq("id", importedTask.data!.id).select("sync_status").single();
+    expect(newLocalEdit.data?.sync_status).toBe("pending");
+    const secondConflict = await admin.rpc("apply_notion_sync_batch", {
+      p_actor_id: aliceId,
+      p_project_integration_id: mappingId,
+      p_records: [firstSnapshot, {
+        external_record_id: externalId,
+        title: "Notion made a second change",
+        description: "Imported body",
+        status: "todo",
+        priority: "medium",
+        deadline: null,
+        remote_modified_at: "2026-12-03T10:06:00.000Z",
+      }],
+      p_complete: true,
+      p_confirmed_deleted_ids: [],
+    });
+    expect(secondConflict.error).toBeNull();
+    const keepLocal = await admin.rpc("resolve_notion_task_conflict", {
+      p_actor_id: aliceId,
+      p_task_id: importedTask.data!.id,
+      p_resolution: "keep_local",
+      p_remote_record: {
+        external_record_id: externalId, title: "Notion made a second change", description: "Imported body",
+        status: "todo", priority: "medium", deadline: null, remote_modified_at: "2026-12-03T10:06:00.000Z",
+      },
+    });
+    expect(keepLocal.error).toBeNull();
+    const keptLocalTask = await alice.from("tasks").select("title, status, sync_status")
+      .eq("id", importedTask.data!.id).single();
+    expect(keptLocalTask.data).toMatchObject({ title: "Notion changed this task", status: "in_progress", sync_status: "pending" });
+
+    const confirmedDelete = await admin.rpc("apply_notion_sync_batch", {
+      p_actor_id: aliceId,
+      p_project_integration_id: mappingId,
+      p_records: [firstSnapshot],
+      p_complete: true,
+      p_confirmed_deleted_ids: [externalId],
+    });
+    expect(confirmedDelete.error).toBeNull();
+    const deletedExternally = await alice.from("tasks").select("id, sync_status")
+      .eq("id", importedTask.data!.id).single();
+    expect(deletedExternally.error).toBeNull();
+    expect(deletedExternally.data?.sync_status).toBe("deleted_externally");
+
+    const disconnected = await alice.rpc("disconnect_notion_connection", { p_connection_id: connectionId });
+    expect(disconnected.error).toBeNull();
+    const retainedTask = await alice.from("tasks").select("is_external, external_record_id, sync_status")
+      .eq("id", importedTask.data!.id).single();
+    expect(retainedTask.error).toBeNull();
+    expect(retainedTask.data).toMatchObject({ is_external: true, external_record_id: externalId, sync_status: "disconnected" });
+  });
+
   it("requires explicit private-project membership for workspace admins and validates task references", async () => {
     const { data: bobUser, error: bobUserError } = await bob.auth.getUser();
     if (bobUserError || !bobUser.user?.email) throw bobUserError ?? new Error("Bob's test email is unavailable.");
