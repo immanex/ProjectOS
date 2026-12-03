@@ -1,4 +1,4 @@
-export const NOTION_API_VERSION = "2026-12-01";
+﻿export const NOTION_API_VERSION = "2026-12-01";
 export const NOTION_API_BASE = "https://api.notion.com/v1";
 
 export type NotionPropertyKind = "title" | "rich_text" | "status" | "select" | "date";
@@ -267,5 +267,5 @@ export function buildNotionPageCreate(
   }
   const update = buildNotionPageUpdate(schema, mapping, payload, "update") as { properties: Record<string, unknown> };
   update.properties[mapping.sync_marker] = { rich_text: [{ type: "text", text: { content: marker } }] };
-  return { parent: { type: "data_source_id", data_source_id: dataSourceId }, properties: update.properties };
+  return { parent: { type: "database_id", database_id: dataSourceId }, properties: update.properties };
 }

@@ -1,4 +1,4 @@
-import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
+﻿import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
 import { authorizeProjectAdmin, getNotionContext, notionPostWithContext } from "../_shared/notion-auth.ts";
 import { NotionApiError } from "../_shared/notion.ts";
 
@@ -38,7 +38,7 @@ Deno.serve(async (request) => {
   try {
     const marker = `projectos:${operation.local_operation_key}`;
     const matches = await notionPostWithContext<PageResult<SearchResult>>(context,
-      `data_sources/${encodeURIComponent(mapping.external_source_id)}/query`,
+      `databases/${encodeURIComponent(mapping.external_source_id)}/query`,
       { filter: { property: markerPropertyId, rich_text: { equals: marker } }, page_size: 2 },
     );
     if (matches.has_more || (matches.results?.length ?? 0) > 1) return jsonResponse(request, { error: "DUPLICATE_MARKERS_REQUIRE_MANUAL_CLEANUP" }, 409);
