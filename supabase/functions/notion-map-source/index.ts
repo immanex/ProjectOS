@@ -14,8 +14,8 @@ Deno.serve(async (request) => {
   const context = await getNotionContext(request, body.workspaceId, body.connectionId, body.projectId);
   if (!context) return jsonResponse(request, { error: "FORBIDDEN_OR_CONNECTION_UNAVAILABLE" }, 403);
   try {
-    const database = await notionRequestWithContext<unknown>(context, `databases/${encodeURIComponent(body.dataSourceId)}`);
-    const properties = getNotionProperties(database);
+    const dataSource = await notionRequestWithContext<unknown>(context, `data_sources/${encodeURIComponent(body.dataSourceId)}`);
+    const properties = getNotionProperties(dataSource);
     if (!validateFieldMapping(body.fieldMapping, properties)) {
       console.error("notion-map-source: INVALID_PROPERTY_MAPPING");
       console.error("Selected mapping:", JSON.stringify(body.fieldMapping));

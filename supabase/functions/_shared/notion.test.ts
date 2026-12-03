@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, validateFieldMapping } from "./notion.ts";
 
 const schema = {
@@ -87,5 +87,73 @@ describe("Notion property mapping", () => {
         marker_id: { rich_text: [{ type: "text", text: { content: "projectos-operation-123" } }] },
       },
     });
+  });
+});
+
+
+describe("validateFieldMapping — data source schema compatibility", () => {
+  // Mirrors the exact property shape returned by GET /v1/data_sources/{id}
+  // which notion-map-source fetches to validate a user-submitted mapping.
+  const dataSourceSchema = {
+    object: "data_source",
+    id: "ds-abc-123",
+    properties: {
+      "Task Name": { id: "title%7Cid", type: "title" },
+      "Description": { id: "rtxt%7Cid", type: "rich_text" },
+      "Status":      { id: "stat%7Cid", type: "status" },
+      "Priority":    { id: "pri%7Cid",  type: "select" },
+      "Due Date":    { id: "date%7Cid", type: "date" },
+    },
+  };
+  const properties = getNotionProperties(dataSourceSchema);
+
+  it("extracts properties from a data source schema (URL-encoded IDs preserved)", () => {
+    expect(properties).toHaveLength(5);
+    expect(properties.find((p) => p.id === "title%7Cid")?.type).toBe("title");
+    expect(properties.find((p) => p.id === "stat%7Cid")?.type).toBe("status");
+  });
+
+  it("accepts a title-only mapping (minimum valid mapping)", () => {
+    expect(validateFieldMapping({ title: "title%7Cid" }, properties)).toBe(true);
+  });
+
+  it("accepts a complete five-field mapping", () => {
+    expect(validateFieldMapping({
+      title:       "title%7Cid",
+      description: "rtxt%7Cid",
+      status:      "stat%7Cid",
+      priority:    "pri%7Cid",
+      deadline:    "date%7Cid",
+    }, properties)).toBe(true);
+  });
+
+  it("rejects a mapping where title is mapped to a non-title property", () => {
+    expect(validateFieldMapping({ title: "rtxt%7Cid" }, properties)).toBe(false);
+  });
+
+  it("rejects a mapping with duplicate property IDs", () => {
+    expect(validateFieldMapping({
+      title:       "title%7Cid",
+      description: "title%7Cid",
+    }, properties)).toBe(false);
+  });
+
+  it("rejects a mapping with an unknown property ID", () => {
+    expect(validateFieldMapping({ title: "nonexistent-id" }, properties)).toBe(false);
+  });
+
+  it("rejects a mapping with an incorrect property type (date mapped to title slot)", () => {
+    expect(validateFieldMapping({ title: "date%7Cid" }, properties)).toBe(false);
+  });
+
+  it("rejects optional fields mapped with empty string (must be omitted entirely)", () => {
+    // Empty string is not a valid property ID
+    expect(validateFieldMapping({ title: "title%7Cid", description: "" }, properties)).toBe(false);
+  });
+
+  it("omitting optional fields is valid (no empty strings or nulls submitted)", () => {
+    // Optional fields must simply not be present — not set to "" or null
+    const mappingWithOptionals: Record<string, string> = { title: "title%7Cid" };
+    expect(validateFieldMapping(mappingWithOptionals, properties)).toBe(true);
   });
 });
