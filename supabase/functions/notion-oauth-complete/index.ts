@@ -1,4 +1,4 @@
-import { jsonResponse, optionsResponse, readJsonBody, getCorsHeaders } from "../_shared/ai.ts";
+﻿import { jsonResponse, optionsResponse, readJsonBody, getCorsHeaders } from "../_shared/ai.ts";
 import { authorizeUser } from "../_shared/ai.ts";
 import { encryptNotionTokens, getNotionOAuthConfig } from "../_shared/notion-auth.ts";
 
@@ -51,7 +51,10 @@ Deno.serve(async (request) => {
 
   const stateHash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", stateBytes)));
   const { data: workspaceId, error: stateError } = await authorized.client.rpc("consume_notion_oauth_state", { p_state_hash: stateHash });
-  if (stateError || typeof workspaceId !== "string") return jsonResponse(request, { error: "INVALID_OR_EXPIRED_OAUTH_STATE" }, 403);
+  if (stateError || typeof workspaceId !== "string") {
+    console.error("notion-oauth-complete: state consumption failed:", stateError?.message);
+    return jsonResponse(request, { error: "INVALID_OR_EXPIRED_OAUTH_STATE" }, 403);
+  }
 
   let response: Response;
   try {
@@ -65,15 +68,21 @@ Deno.serve(async (request) => {
       },
       body: JSON.stringify({ grant_type: "authorization_code", code: body.code, redirect_uri: config.redirectUri }),
     });
-  } catch {
+  } catch (fetchError) {
+    console.error("notion-oauth-complete: token exchange network error:", fetchError instanceof Error ? fetchError.message : fetchError);
     return jsonResponse(request, { error: "NOTION_TOKEN_EXCHANGE_UNAVAILABLE" }, 502);
   }
-  if (!response.ok) return jsonResponse(request, { error: "NOTION_TOKEN_EXCHANGE_FAILED" }, 502);
+  if (!response.ok) {
+    console.error("notion-oauth-complete: token exchange failed, HTTP", response.status, "redirect_uri used:", config.redirectUri);
+    return jsonResponse(request, { error: "NOTION_TOKEN_EXCHANGE_FAILED" }, 502);
+  }
   const providerTokens = await response.json() as Record<string, unknown>;
   if (typeof providerTokens.access_token !== "string") {
+    console.error("notion-oauth-complete: token response missing access_token");
     return jsonResponse(request, { error: "NOTION_TOKEN_RESPONSE_INVALID" }, 502);
   }
   if (typeof providerTokens.workspace_id !== "string") {
+    console.error("notion-oauth-complete: token response missing workspace_id");
     await revokeRemoteToken(providerTokens.access_token, config.clientId, config.clientSecret);
     return jsonResponse(request, { error: "NOTION_TOKEN_RESPONSE_INVALID" }, 502);
   }
@@ -87,7 +96,8 @@ Deno.serve(async (request) => {
   let encrypted: Awaited<ReturnType<typeof encryptNotionTokens>>;
   try {
     encrypted = await encryptNotionTokens(tokens, workspaceId);
-  } catch {
+  } catch (encryptError) {
+    console.error("notion-oauth-complete: credential encryption failed:", encryptError instanceof Error ? encryptError.message : encryptError);
     await revokeRemoteToken(tokens.access_token, config.clientId, config.clientSecret);
     return jsonResponse(request, { error: "CREDENTIAL_ENCRYPTION_UNAVAILABLE" }, 503);
   }
@@ -105,6 +115,7 @@ Deno.serve(async (request) => {
     p_expires_at: expiresAt,
   });
   if (storeError || typeof connectionId !== "string") {
+    console.error("notion-oauth-complete: store_notion_connection failed:", storeError?.message, "| connectionId:", connectionId);
     await revokeRemoteToken(tokens.access_token, config.clientId, config.clientSecret);
     return jsonResponse(request, { error: "CONNECTION_STORE_FAILED" }, 500);
   }
