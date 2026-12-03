@@ -1,6 +1,6 @@
 # ProjectOS implementation progress
 
-**Updated:** December 3, 2026
+**Updated:** December 24, 2024
 **Current milestone:** Milestone 5 — Files and interface finishing
 **Overall status:** Core features across Milestones 1–5 have source implementations. Some planned workspace administration and verification work remains. PostgreSQL migrations, authenticated RLS behavior, and Edge Functions still need runtime verification against local Supabase. The product is not complete.
 
@@ -14,8 +14,8 @@
 - Implemented Notion OAuth, encrypted credentials, source and property mapping, manual import, conflict review, durable write-back, ambiguous-create reconciliation, and disconnect that preserves local tasks.
 - Implemented private file upload and deletion through authenticated Edge Functions. Uploads have a server-side 10 MiB maximum, byte sniffing, safe names, server-generated paths, and a per-user rate limit. Downloads are short-lived and attachment-disposition. Failed upload, file deletion, and project deletion jobs are durable and have user/admin retry controls.
 - Added project deletion that queues file cleanup before removing local project records. Workspace Settings exposes pending cleanup jobs after a project is gone.
-- Implemented workspace invitation UI with email-based invite generation, invitation link display, and `/accept-invite` route that validates tokens and adds members to workspaces.
-- Implemented workspace member management UI with member list display, role changes (owner only), member removal (owner/admin), and ownership transfer (owner only).
+- Implemented workspace invitation UI with email-based invite generation, copyable invitation link at Settings → Members, and `/accept-invite?token=...` route that validates token authenticity and email match, requires sign-in, and joins the member to the workspace (single-use, email-verified).
+- Implemented workspace member management UI in Settings: view all members, change roles (owner only), remove members (owner/admin), transfer ownership with confirmation (owner only).
 - Updated README and progress documentation with local setup, configuration, current implementation, and verification limits.
 
 ## Verification completed
@@ -41,6 +41,7 @@ These checks cover frontend tests and Edge Function source typing/linting. They 
 
 ## Remaining work and release gates
 
+- ~~Finish the workspace invitation UI/delivery and member role/owner administration UI~~ — **completed** (commit `0bcc14b`).
 - Apply and validate migrations `20261203000100` through `20261203000600` in a disposable local PostgreSQL/Supabase stack, then run the authenticated RLS suite and fix any failures.
 - Exercise OAuth, sync, file upload/download/deletion, cleanup retry, project deletion, workspace invitation acceptance, member management, and workspace/project authorization in the local Edge Function runtime. Use separate mock/source checks and live provider checks.
 - Run the full Playwright and accessibility/responsive suites, add any missing coverage, and address the Vite chunk-size warning if needed.

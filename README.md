@@ -2,6 +2,50 @@
 
 ProjectOS is a React, TypeScript, and Supabase application with authentication, workspace and project management, project chat/tasks/decisions, human-reviewed AI query and extraction, manual Notion synchronization, and private project files. The Notion and file workflows are implemented in source, but the SQL migrations and Edge Functions still need local Supabase runtime verification. No live Notion or AI provider has been configured. `ProjectOS-MVP.html` is a visual reference only.
 
+## Hosted Supabase setup (no Docker)
+
+If Docker is unavailable, use a hosted Supabase project instead of running the local stack.
+
+1. Create a free project at [supabase.com](https://supabase.com). Copy the **Project URL** and **anon key** from Settings → API.
+2. Set them in `.env.local`:
+   ```
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon key>
+   ```
+3. Apply migrations via the Supabase Dashboard SQL editor (run each file in `supabase/migrations/` in order), or link the CLI and run `supabase db push`.
+4. Set Edge Function secrets in Supabase Dashboard → Settings → Edge Functions, or with the CLI:
+   ```powershell
+   supabase secrets set KEY=value
+   ```
+   Required secrets:
+   - `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`
+   - `FILE_UPLOAD_MAX_BYTES`
+   - `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, `NOTION_REDIRECT_URI`
+   - `INTEGRATION_ENCRYPTION_KEY_V1` — a base64-encoded 32-byte AES-256-GCM key
+   - `APP_BASE_URL` — the full origin of the deployed app (e.g. `https://your-app.vercel.app`)
+5. Deploy all Edge Functions (Supabase CLI must be linked to the project):
+   ```powershell
+   supabase functions deploy
+   ```
+
+## Vercel deployment
+
+1. Connect the repository to Vercel. Set these environment variables in the Vercel project settings:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+2. Build command: `npm run build`. Output directory: `dist`.
+3. Before deploying to production, update `auth.site_url` in `supabase/config.jsonc` to the production URL and ensure it matches the redirect allow-list in Supabase Dashboard → Authentication → URL Configuration.
+
+## Workspace invitations
+
+Invitation links are generated from Settings → Members → Invite by email. The resulting link takes the form:
+
+```
+{APP_BASE_URL}/accept-invite?token={TOKEN}
+```
+
+No SMTP is configured, so the link must be copied and sent manually. Recipients must already have an account and be signed in; the token validates that their authenticated email matches the invitation. Tokens are single-use.
+
 ## Local setup
 
 Requirements: Node.js 24+, npm 11+, and Docker Desktop for the local Supabase services.
@@ -64,3 +108,16 @@ The Integrations page supports Notion OAuth, workspace connection status, per-pr
 Files are uploaded through the authenticated `file-upload` Edge Function. The server checks the active project, enforces a configurable limit up to 10 MiB, sniffs supported PDF, text, Markdown, PNG, and JPEG bytes, and generates private Storage paths. Browser uploads and deletes are denied by Storage policies. Signed downloads expire after ten minutes and use attachment disposition. Deletions and project removal queue Storage cleanup so failed removals can be retried from the Files tab or workspace Settings.
 
 Set `FILE_UPLOAD_MAX_BYTES` as an Edge Function secret to lower the upload cap; the private Storage bucket and database still enforce the 10 MiB maximum. No service-role key belongs in browser configuration. The file workflows require the local database migrations and Storage bucket to be applied before they can run.
+
+## What is not yet verified
+
+- **Docker unavailable:** Migrations have not been applied to a PostgreSQL instance. RLS tests have not run against the database. Playwright E2E tests have not run.
+- **No live credentials:** Notion OAuth and AI provider integrations have not been tested with real API credentials.
+- **Storage and Edge Functions:** File upload/download, cleanup retry, and project deletion workflows require a running Supabase instance and have not been runtime-verified.
+
+## Production release gates
+
+Founder approval is required before:
+- Applying the AGPL-3.0 license
+- Making the repository public
+- Deploying to production or accessing production databases
