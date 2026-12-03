@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, RotateCw } from "lucide-react";
+import { LoaderCircle, RotateCw, UserMinus } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { useNavigate } from "react-router-dom";
 import { getSupabaseClient } from "@/lib/supabase";
+import { useAuth } from "@/auth/auth-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
 const settingsSchema = z.object({
@@ -74,6 +76,302 @@ function PendingFileCleanups({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+type WorkspaceMember = { id: string; display_name: string; role: string };
+
+function WorkspaceMembersSection({ workspaceId, currentRole }: { workspaceId: string; currentRole: string | null }) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteLink, setInviteLink] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [transferUserId, setTransferUserId] = useState("");
+  const [transferring, setTransferring] = useState(false);
+  const [transferError, setTransferError] = useState("");
+
+  const isOwner = currentRole === "owner";
+  const isAdmin = currentRole === "admin";
+  const canInvite = isOwner || isAdmin;
+
+  const membersQuery = useQuery({
+    queryKey: ["workspace-members", workspaceId],
+    queryFn: async () => {
+      const client = getSupabaseClient();
+      const { data: memberRows, error: memberError } = await client
+        .from("workspace_members")
+        .select("user_id, role")
+        .eq("workspace_id", workspaceId);
+      if (memberError) throw memberError;
+      const rows = memberRows as { user_id: string; role: string }[];
+      if (rows.length === 0) return [] as WorkspaceMember[];
+      const { data: profiles, error: profileError } = await client
+        .from("profiles")
+        .select("id, display_name")
+        .in("id", rows.map((r) => r.user_id));
+      if (profileError) throw profileError;
+      const names = new Map((profiles as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
+      return rows.map((r) => ({
+        id: r.user_id,
+        display_name: names.get(r.user_id) ?? "Workspace member",
+        role: r.role,
+      })) as WorkspaceMember[];
+    },
+  });
+
+  async function sendInvite() {
+    if (!inviteEmail.trim()) return;
+    setInviting(true);
+    setInviteError("");
+    setInviteLink("");
+    const { data, error } = await getSupabaseClient().rpc("create_workspace_invitation", {
+      p_workspace_id: workspaceId,
+      p_email: inviteEmail.trim(),
+    });
+    setInviting(false);
+    if (error) {
+      setInviteError("We couldn't create an invitation. Check the email address and try again.");
+      return;
+    }
+    const token = (data as { invitation_token: string }).invitation_token;
+    setInviteLink(`${window.location.origin}/accept-invite?token=${token}`);
+    setInviteEmail("");
+  }
+
+  async function changeRole(member: WorkspaceMember, newRole: "admin" | "member") {
+    setBusyUserId(member.id);
+    setActionError("");
+    const { error } = await getSupabaseClient().rpc("change_workspace_member_role", {
+      p_workspace_id: workspaceId,
+      p_target_user_id: member.id,
+      p_role: newRole,
+    });
+    setBusyUserId(null);
+    if (error) {
+      setActionError(`We couldn't change ${member.display_name}'s role. Check your access and try again.`);
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["workspace-members", workspaceId] });
+  }
+
+  async function removeMember(member: WorkspaceMember) {
+    const removingSelf = member.id === user?.id;
+    const confirmed = window.confirm(
+      removingSelf
+        ? "Remove yourself from this workspace? You will be redirected to your dashboard."
+        : `Remove ${member.display_name} from this workspace?`
+    );
+    if (!confirmed) return;
+    setBusyUserId(member.id);
+    setActionError("");
+    const { error } = await getSupabaseClient().rpc("remove_workspace_member", {
+      p_workspace_id: workspaceId,
+      p_target_user_id: member.id,
+    });
+    setBusyUserId(null);
+    if (error) {
+      setActionError(`We couldn't remove ${member.display_name}. Check your access and try again.`);
+      return;
+    }
+    if (removingSelf) {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["workspaces"] }),
+        queryClient.invalidateQueries({ queryKey: ["workspace-role", workspaceId] }),
+      ]);
+      navigate("/");
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["workspace-members", workspaceId] });
+  }
+
+  async function transferOwnership() {
+    if (!transferUserId) return;
+    const transferTarget = membersQuery.data?.find((m) => m.id === transferUserId);
+    const confirmed = window.confirm(
+      `Transfer ownership to ${transferTarget?.display_name ?? "this member"}? You will lose owner privileges and cannot undo this action without their cooperation.`
+    );
+    if (!confirmed) return;
+    setTransferring(true);
+    setTransferError("");
+    const { error } = await getSupabaseClient().rpc("transfer_workspace_owner", {
+      p_workspace_id: workspaceId,
+      p_new_owner_id: transferUserId,
+    });
+    setTransferring(false);
+    if (error) {
+      setTransferError("We couldn't transfer ownership. Make sure the target is an existing member and try again.");
+      return;
+    }
+    setTransferUserId("");
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["workspaces"] }),
+      queryClient.invalidateQueries({ queryKey: ["workspace-role", workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ["workspace-members", workspaceId] }),
+    ]);
+  }
+
+  const nonOwnerMembers = membersQuery.data?.filter((m) => m.role !== "owner") ?? [];
+
+  return (
+    <section className="mt-5 rounded-xl border border-[#26344a] bg-[#121a29] p-5">
+      <h2 className="text-sm font-bold text-[#eff4ff]">Members</h2>
+      <p className="mt-1 text-xs leading-5 text-[#8c9ab2]">Manage who has access to this workspace and their roles.</p>
+
+      {membersQuery.isLoading && (
+        <p className="mt-4 text-xs text-[#8c9ab2]" role="status">Loading members…</p>
+      )}
+      {membersQuery.isError && (
+        <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-xs text-[#ffd0d8]" role="alert">
+          Members couldn't load.{" "}
+          <button className="font-bold underline" onClick={() => void membersQuery.refetch()} type="button">
+            Try again
+          </button>
+        </p>
+      )}
+
+      {membersQuery.data && membersQuery.data.length > 0 && (
+        <ul className="mt-4 divide-y divide-[#1e2d42] rounded-lg border border-[#26344a]">
+          {membersQuery.data.map((member) => {
+            const isSelf = member.id === user?.id;
+            const isOwnerMember = member.role === "owner";
+            const canRemove = !isOwnerMember && !isSelf && (isOwner || isAdmin);
+            const canChangeRole = !isOwnerMember && isOwner;
+            return (
+              <li className="flex flex-wrap items-center gap-3 px-3 py-3" key={member.id}>
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#3f4784] text-xs font-bold text-white">
+                  {member.display_name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-white">
+                    {member.display_name}
+                    {isSelf ? " (you)" : ""}
+                  </span>
+                  <span className="text-[10px] capitalize text-[#8796ae]">{member.role}</span>
+                </span>
+                {canChangeRole && (
+                  <select
+                    className="rounded-md border border-[#34435d] bg-[#0d1523] px-2 py-1 text-xs text-[#e6edfc] disabled:opacity-50"
+                    disabled={busyUserId === member.id}
+                    onChange={(e) => void changeRole(member, e.target.value as "admin" | "member")}
+                    value={member.role}
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="member">Member</option>
+                  </select>
+                )}
+                {!canChangeRole && !isOwnerMember && (
+                  <span className="rounded-md border border-[#2a3a52] px-2 py-1 text-[10px] font-semibold capitalize text-[#8c9ab2]">
+                    {member.role}
+                  </span>
+                )}
+                {isOwnerMember && (
+                  <span className="rounded-md border border-[#2a3a52] px-2 py-1 text-[10px] font-semibold text-[#a29cff]">
+                    Owner
+                  </span>
+                )}
+                {canRemove && (
+                  <button
+                    aria-label={`Remove ${member.display_name}`}
+                    className="rounded-md p-2 text-[#8796ae] hover:bg-[#442f46] hover:text-[#ffb3c0] disabled:opacity-50"
+                    disabled={busyUserId === member.id}
+                    onClick={() => void removeMember(member)}
+                    type="button"
+                  >
+                    {busyUserId === member.id ? <LoaderCircle className="animate-spin" size={14} /> : <UserMinus size={14} />}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {actionError && (
+        <p className="mt-3 rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-xs text-[#ffd0d8]" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {/* Invite section */}
+      {canInvite && (
+        <div className="mt-5 border-t border-[#1e2d42] pt-5">
+          <h3 className="text-xs font-bold text-[#b7c5d8]">Invite by email</h3>
+          <p className="mt-1 text-[11px] leading-5 text-[#8c9ab2]">
+            Invitation links are single-use and expire after 7 days. No email is sent — share the link manually.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input
+              className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] placeholder:text-[#4a5568] disabled:opacity-70"
+              disabled={inviting}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void sendInvite(); }}
+              placeholder="colleague@example.com"
+              type="email"
+              value={inviteEmail}
+            />
+            <button
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#7868f9] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50"
+              disabled={inviting || !inviteEmail.trim()}
+              onClick={() => void sendInvite()}
+              type="button"
+            >
+              {inviting ? <LoaderCircle className="animate-spin" size={14} /> : null}
+              {inviting ? "Sending…" : "Send invite"}
+            </button>
+          </div>
+          {inviteError && (
+            <p className="mt-2 text-xs text-[#ffd0d8]" role="alert">{inviteError}</p>
+          )}
+          {inviteLink && (
+            <div className="mt-3 rounded-lg border border-[#26344a] bg-[#0d1523] p-3">
+              <p className="mb-1.5 text-[11px] font-semibold text-[#8bd8c7]">Invitation link created — share this with the invitee:</p>
+              <p className="break-all font-mono text-[11px] text-[#e6edfc] select-all">{inviteLink}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Transfer ownership section */}
+      {isOwner && nonOwnerMembers.length > 0 && (
+        <div className="mt-5 border-t border-[#1e2d42] pt-5">
+          <h3 className="text-xs font-bold text-[#b7c5d8]">Transfer ownership</h3>
+          <p className="mt-1 text-[11px] leading-5 text-[#8c9ab2]">
+            Permanently transfer owner privileges to another member. You will become an admin.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <select
+              className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-50"
+              disabled={transferring}
+              onChange={(e) => setTransferUserId(e.target.value)}
+              value={transferUserId}
+            >
+              <option value="">Select a member</option>
+              {nonOwnerMembers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.display_name} · {m.role}
+                </option>
+              ))}
+            </select>
+            <button
+              className="rounded-lg border border-[#743749] px-4 py-2.5 text-sm font-bold text-[#ffd0d8] hover:bg-[#3d1f2c] disabled:opacity-50"
+              disabled={transferring || !transferUserId}
+              onClick={() => void transferOwnership()}
+              type="button"
+            >
+              {transferring ? <LoaderCircle className="animate-spin" size={14} /> : "Transfer"}
+            </button>
+          </div>
+          {transferError && (
+            <p className="mt-2 text-xs text-[#ffd0d8]" role="alert">{transferError}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function WorkspaceSettingsForm({ workspaceId, name, description, assistantDisabled, canManage }: {
   workspaceId: string;
   name: string;
@@ -137,6 +435,7 @@ export default function SettingsPage() {
         <WorkspaceSettingsForm assistantDisabled={workspace.assistant_disabled} canManage={canManage} description={workspace.description} key={workspace.id} name={workspace.name} workspaceId={workspace.id} />
       </section>
       <PendingFileCleanups workspaceId={workspace.id} />
+      <WorkspaceMembersSection currentRole={role} workspaceId={workspace.id} />
       <section className="mt-5 rounded-xl border border-[#26344a] bg-[#121a29] p-5">
         <h2 className="text-sm font-bold text-[#eff4ff]">Your access</h2>
         <p className="mt-2 text-xs leading-5 text-[#8c9ab2]">You are a <span className="font-semibold capitalize text-[#c1b8ff]">{role ?? "member"}</span> in this workspace. Private projects require explicit project membership for every workspace role.</p>

@@ -14,6 +14,8 @@
 - Implemented Notion OAuth, encrypted credentials, source and property mapping, manual import, conflict review, durable write-back, ambiguous-create reconciliation, and disconnect that preserves local tasks.
 - Implemented private file upload and deletion through authenticated Edge Functions. Uploads have a server-side 10 MiB maximum, byte sniffing, safe names, server-generated paths, and a per-user rate limit. Downloads are short-lived and attachment-disposition. Failed upload, file deletion, and project deletion jobs are durable and have user/admin retry controls.
 - Added project deletion that queues file cleanup before removing local project records. Workspace Settings exposes pending cleanup jobs after a project is gone.
+- Implemented workspace invitation UI with email-based invite generation, invitation link display, and `/accept-invite` route that validates tokens and adds members to workspaces.
+- Implemented workspace member management UI with member list display, role changes (owner only), member removal (owner/admin), and ownership transfer (owner only).
 - Updated README and progress documentation with local setup, configuration, current implementation, and verification limits.
 
 ## Verification completed
@@ -21,10 +23,11 @@
 - `npm run lint` — passed.
 - `npm run test:run` — passed: 25 tests across 8 files.
 - `npm run build` — passed. Vite reports the main minified chunk is slightly above 500 kB.
-- `npm audit --audit-level=low` — passed: 0 vulnerabilities.
+- `npm run audit --audit-level=low` — passed: 0 vulnerabilities.
 - Deno check — passed for all 13 AI, Notion, and file Edge Function entrypoints.
 - Deno lint — passed for 24 shared and Edge Function source files.
 - `git diff --check` — passed.
+- After workspace invitation UI + member management implementation: `npm run typecheck`, `npm run lint`, `npm run test:run` (25/25), and `npm run build` all pass.
 
 These checks cover frontend tests and Edge Function source typing/linting. They do not prove SQL behavior or live provider behavior.
 
@@ -38,9 +41,8 @@ These checks cover frontend tests and Edge Function source typing/linting. They 
 
 ## Remaining work and release gates
 
-- Finish the workspace invitation UI/delivery and member role/owner administration UI; the database invitation and membership RPCs exist, but these management flows are incomplete.
 - Apply and validate migrations `20261203000100` through `20261203000600` in a disposable local PostgreSQL/Supabase stack, then run the authenticated RLS suite and fix any failures.
-- Exercise OAuth, sync, file upload/download/deletion, cleanup retry, project deletion, and workspace/project authorization in the local Edge Function runtime. Use separate mock/source checks and live provider checks.
+- Exercise OAuth, sync, file upload/download/deletion, cleanup retry, project deletion, workspace invitation acceptance, member management, and workspace/project authorization in the local Edge Function runtime. Use separate mock/source checks and live provider checks.
 - Run the full Playwright and accessibility/responsive suites, add any missing coverage, and address the Vite chunk-size warning if needed.
 - Run secret scanning before release.
 - Public release, production deployment, and applying the final AGPL-3.0 license remain gated on founder approval. No production database has been accessed or modified.

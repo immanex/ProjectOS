@@ -11,6 +11,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283844081
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796283998080
       }
     ],
     "Create the React, TypeScript, and Vite app in this repository, with strict type checking.": [
@@ -18,6 +23,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283822195
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284006494
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284194520
       }
     ],
     "Install and pin compatible versions of Tailwind CSS, shadcn/ui, React Router, TanStack Query, Zustand, React Hook Form, Zod, Supabase JS, Vitest, Playwright, and fast-check; commit the package lockfile.": [
@@ -25,6 +40,26 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283822331
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284199294
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284244628
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284249016
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284389296
       }
     ],
     "Add lint, typecheck, build, unit-test, and local Supabase scripts; create .env.example and a safe .gitignore.": [
@@ -32,6 +67,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283822480
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284394306
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284513217
       }
     ],
     "Preserve the prototype visual system while replacing demo-only data behavior. Do not add a separate Node backend.": [
@@ -39,6 +84,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283822680
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796284521571
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285029206
       }
     ],
     "Add versioned Supabase migrations for profiles, workspaces, memberships, projects, project memberships, messages, tasks, decisions, and files.": [
@@ -46,6 +101,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283822827
+      },
+      {
+        "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285036250
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285193076
       }
     ],
     "Enable RLS and define explicit SELECT, INSERT, UPDATE, and DELETE policies as each exposed table is introduced.": [
@@ -53,6 +118,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823075
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285208302
       }
     ],
     "Add safe authorization functions with explicit empty search_path, qualified names, auth.uid() verification, least-privilege grants, and no recursive policy evaluation.": [
@@ -60,6 +130,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823234
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285318805
       }
     ],
     "Add composite constraints for project/workspace identity, source-message/project identity, and mapping/project identity.": [
@@ -67,6 +142,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823370
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285322492
       }
     ],
     "Enforce immutable actor and ownership fields, authorized project participants as assignees, workspace role/owner invariants, and archived-project write restrictions.": [
@@ -74,6 +154,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823492
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285327360
       }
     ],
     "Add transactional project creation and membership operations; private-project access requires explicit membership for every workspace role.": [
@@ -81,6 +166,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823630
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285328010
       }
     ],
     "Add atomic database write-rate limits and audit logging before exposing writes.": [
@@ -88,6 +178,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823749
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285328735
       }
     ],
     "Implement sign-up, sign-in, email confirmation, sign-out, proactive refresh, and password recovery using Supabase session management.": [
@@ -95,6 +190,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823864
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285329312
       }
     ],
     "Clear authenticated query caches and Zustand state on sign-out, failed refresh, and authorization revocation.": [
@@ -102,6 +202,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283823997
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285329795
       }
     ],
     "Implement secure workspace creation/switching and membership lookup.": [
@@ -109,6 +214,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283824141
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285335200
       }
     ],
     "Implement invitations bound to normalized email, intended workspace, expiry, and single-use acceptance; support existing and newly registered users.": [
@@ -116,6 +226,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283824291
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285337126
       }
     ],
     "Ensure callers cannot assign roles, claim ownership, or create membership through client-supplied workspace IDs.": [
@@ -123,6 +238,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283824783
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285337514
       }
     ],
     "Add isolated Supabase tests using real authenticated JWTs for cross-workspace reads and writes, private projects, owner/admin restrictions, role escalation, identity spoofing, invalid references, assignee checks, archived writes, invitation replay, membership revocation, and atomic rate limits.": [
@@ -130,6 +250,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283825160
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285338641
       }
     ],
     "Add local-only seed data and environment setup; distinguish test users and data from production.": [
@@ -137,6 +262,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283825480
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285339352
       }
     ],
     "Run migrations, RLS tests, typecheck, lint, and build; record results and blockers in docs/implementation-progress.md.": [
@@ -144,6 +274,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283825673
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285348258
       }
     ],
     "Rebuild the original ProjectOS dark sidebar, breadcrumb bar, workspace navigation, project list, and responsive layout.": [
@@ -151,6 +286,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283825841
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285348532
       }
     ],
     "Implement Overview, My Tasks, Project Assistant, Integrations, and Settings workspace navigation.": [
@@ -158,6 +298,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283825997
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285349627
       }
     ],
     "Implement all six project routes: Overview, Chat, Tasks, Files, Decisions, and AI Assistant.": [
@@ -165,6 +310,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826136
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285354351
       }
     ],
     "Add accessible loading, empty, error, and permission-denied states. Do not ship fake statistics or demo data.": [
@@ -172,6 +322,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826278
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285354664
       }
     ],
     "Implement live workspace dashboard statistics and project list.": [
@@ -179,6 +334,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826409
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285360424
       }
     ],
     "Implement project create, edit, archive, restore, and delete with server-side authorization and confirmation for destructive actions.": [
@@ -186,6 +346,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826591
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285361845
       }
     ],
     "Implement workspace-visible and private project access with explicit private membership and no owner/admin bypass.": [
@@ -193,6 +358,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826739
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285362414
       }
     ],
     "Implement project member management with self-add restrictions and immediate cache/subscription cleanup after access changes.": [
@@ -200,6 +370,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283826847
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285364506
       }
     ],
     "Verify project list and every project route are filtered by RLS.": [
@@ -207,6 +382,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827031
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285366935
       }
     ],
     "Implement message creation, display, edits/tombstones, chronological rendering, and deduplication.": [
@@ -214,6 +394,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827297
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285371183
       }
     ],
     "Implement private per-project Realtime channels and visible connection failures.": [
@@ -221,6 +406,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827430
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285371536
       }
     ],
     "Implement stable server-assigned per-project sequence cursors, paginated history, and reconnect catch-up over any number of pages.": [
@@ -228,6 +418,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827564
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285372012
       }
     ],
     "Implement reviewed message-to-task conversion with same-project source references and no automatic assignee.": [
@@ -235,6 +430,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827684
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285373070
       }
     ],
     "Test two authorized members, reconnect recovery, duplicates, revoked access, message limits, and failed writes.": [
@@ -242,6 +442,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827813
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285373388
       }
     ],
     "Implement task create, edit, complete, logical delete, status/priority/deadline, filters, and overdue states.": [
@@ -249,6 +454,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283827951
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285381871
       }
     ],
     "Validate assignees as current authorized project participants; keep actor and external fields server-managed.": [
@@ -256,6 +466,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828115
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285380764
       }
     ],
     "Implement My Tasks across authorized projects in the active workspace.": [
@@ -263,6 +478,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828247
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285379465
       }
     ],
     "Implement decision create, display, source references, and authorized delete.": [
@@ -270,6 +490,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828371
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285381311
       }
     ],
     "Test task and decision writes, source-message constraints, private-project role limits, archived restrictions, and realtime refresh.": [
@@ -277,6 +502,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828482
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285378843
       }
     ],
     "Complete functional tests for dashboard, project visibility, chat, tasks, decisions, and route/cache behavior.": [
@@ -284,6 +514,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828685
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285390859
       }
     ],
     "Confirm all six project tabs are present and usable; complete secure Files behavior in Milestone 5 before marking the overall workspace complete.": [
@@ -291,6 +526,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283828862
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285392184
       }
     ],
     "Run milestone checks and update docs/implementation-progress.md.": [
@@ -298,6 +538,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283829149
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285393697
       }
     ],
     "Implement ai-query as a server-side Edge Function with JWT authentication, current project authorization, assistant-disabled checks, shared atomic rate limits, bounded context/input/output, safe errors, and server-only provider credentials.": [
@@ -305,6 +550,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283829380
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285394953
       }
     ],
     "Retrieve only authorized records from the selected project and treat all retrieved content and user input as untrusted.": [
@@ -312,6 +562,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283829546
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285395419
       }
     ],
     "Implement the AI Assistant UI, response attribution, shortcuts, loading, empty, disabled, rate-limit, and failure states.": [
@@ -319,6 +574,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283829717
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285407736
       }
     ],
     "Implement ai-extract using the same authorization, disabled, and rate-limit controls as ai-query.": [
@@ -326,6 +586,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283829865
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285409202
       }
     ],
     "Reload submitted message IDs under current project access and reject missing, deleted, or cross-project IDs.": [
@@ -333,6 +598,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283830060
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285410082
       }
     ],
     "Validate structured task/decision proposals and source references; leave uncertain dates and assignees blank; resolve only authorized project participants.": [
@@ -340,6 +610,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283830275
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285412155
       }
     ],
     "Require explicit review, editing, and approval before calling separately authorized task/decision writes.": [
@@ -347,6 +622,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283830495
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285413025
       }
     ],
     "Test AI context isolation, user-supplied delimiter content, disabled state, input/output bounds, shared rate limits, forged message IDs, invalid outputs, participant resolution, and approval behavior.": [
@@ -354,6 +634,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283830677
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285419871
       }
     ],
     "Run live AI verification only with authorized credentials; clearly distinguish mock tests from live results.": [
@@ -361,6 +646,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283830995
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285421928
       }
     ],
     "Update docs/implementation-progress.md.": [
@@ -368,6 +658,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831202
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285423036
       }
     ],
     "Add secure integration connection, project mapping, encrypted credential, sync baseline, durable operation/outbox, and OAuth state migrations with RLS and constraints in the same migration.": [
@@ -375,6 +670,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831363
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285424124
       }
     ],
     "Implement provider-neutral registry, separate adapter registration, and generic synchronization core.": [
@@ -382,6 +682,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831517
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285425030
       }
     ],
     "Add AES-256-GCM credential encryption with unique nonces, server-managed versioned keys, rotation guidance, and safe disconnection.": [
@@ -389,6 +694,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831649
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285438207
       }
     ],
     "Implement server-generated OAuth state bound to user, workspace, provider, expiry, and single use; revalidate current authorization before exchanging the code.": [
@@ -396,6 +706,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831768
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285448146
       }
     ],
     "Implement Notion connection and authorized data-source selection.": [
@@ -403,6 +718,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283831893
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285437055
       }
     ],
     "Use the official Notion API version documented in design.md; include Notion-Version on each call and use data-source endpoints and pagination.": [
@@ -410,6 +730,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832025
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285435975
       }
     ],
     "Map supported fields by property identity and keep provider credentials and calls out of browser code.": [
@@ -417,6 +742,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832177
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285433967
       }
     ],
     "Implement connection-aware, concurrency-safe imports and duplicate prevention.": [
@@ -424,6 +754,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832336
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285431230
       }
     ],
     "Persist local changes and write-back operations durably before external requests.": [
@@ -431,6 +766,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832478
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285447033
       }
     ],
     "Implement remote refresh, independent baseline conflict detection, and explicit user conflict resolution.": [
@@ -438,6 +778,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832606
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285445936
       }
     ],
     "Distinguish network failure, rate limiting, revoked access, missing records, confirmed deletion, and incomplete pagination.": [
@@ -445,6 +790,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832768
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285449279
       }
     ],
     "Never blindly retry an ambiguous Notion page creation; reconcile a supported marker or require user review.": [
@@ -452,6 +802,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283832892
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285444200
       }
     ],
     "Implement safe disconnect that preserves local imported tasks.": [
@@ -459,6 +814,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833018
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285455129
       }
     ],
     "Test OAuth state tampering/replay, credential protection, project mapping authorization, concurrent imports, duplicate prevention, pagination, conflicts, missing/deleted distinction, ambiguous create outcomes, disconnect, and write-back updates.": [
@@ -466,6 +826,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833155
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285453899
       }
     ],
     "Run live Notion verification only with authorized credentials and report exactly what was verified.": [
@@ -473,6 +838,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833253
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285456682
       }
     ],
     "Update docs/implementation-progress.md and document Notion limits.": [
@@ -480,6 +850,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833362
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285457954
       }
     ],
     "Implement private project storage with a configurable 10 MB initial limit and an allowlist of PDF, plain text, Markdown, PNG, and JPEG.": [
@@ -487,6 +862,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833470
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285459262
       }
     ],
     "Deny direct browser uploads; validate actual bytes and size server-side and generate paths on the server.": [
@@ -494,6 +874,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833605
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285468844
       }
     ],
     "Implement metadata listing, short-lived signed downloads, authorized deletion, and reliable cleanup for failed uploads, deleted files, and deleted projects.": [
@@ -501,6 +886,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833723
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285471367
       }
     ],
     "Verify file access for workspace-visible and private projects and after membership revocation.": [
@@ -508,6 +898,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833831
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285470121
       }
     ],
     "Finish Files and Integrations management UI with real server-backed status and no mock behavior.": [
@@ -515,6 +910,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283833963
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285465180
       }
     ],
     "Complete responsive layouts, keyboard access, accessible labels, focus states, clear terminology, loading states, empty states, and safe errors.": [
@@ -522,6 +922,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283834085
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285479300
       }
     ],
     "Validate cache clearing on sign-out, session failure, workspace switch, and project access revocation.": [
@@ -529,6 +934,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283834160
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285480696
       }
     ],
     "Test unauthorized uploads/downloads, invalid actual file content, oversize files, path spoofing, cleanup, signed URL expiry, and private-project access.": [
@@ -536,6 +946,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283834224
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285466651
       }
     ],
     "Run accessibility and responsive checks; update docs/implementation-progress.md.": [
@@ -543,6 +958,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283834361
+      },
+      {
+        "executionId": "90f84d80-c4eb-44a9-96ec-60763b13d35a",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796285477455
       }
     ],
     "Run the complete isolated Supabase RLS matrix for SELECT, INSERT, UPDATE, and DELETE across workspace, project, membership, messaging, task, decision, file, integration, and audit data.": [
@@ -585,6 +1005,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283835276
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796298217630
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796298830490
       }
     ],
     "Configure production deployment behind protected approval; never reset or modify a production database without explicit authorization.": [
@@ -599,6 +1029,11 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283835550
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796298834843
       }
     ],
     "Obtain founder approval before applying the final AGPL-3.0 license or publicly publishing the repository.": [

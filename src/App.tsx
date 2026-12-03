@@ -11,15 +11,50 @@ import IntegrationsPage from "@/pages/integrations-page";
 import SettingsPage from "@/pages/settings-page";
 import ProjectPage from "@/projects/project-page";
 import NotionOAuthCallbackPage from "@/pages/notion-oauth-callback-page";
+import AcceptInvitePage from "@/pages/accept-invite-page";
 
 function ConfigurationNotice() {
   return (
-    <main className="grid min-h-svh place-items-center bg-[#080d18] px-5 text-[#e9edf5]">
-      <section className="max-w-xl rounded-2xl border border-[#26344a] bg-[#121a29] p-8">
-        <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">ProjectOS setup</p>
-        <h1 className="mt-2 text-2xl font-extrabold text-white">Connect the local Supabase project</h1>
-        <p className="mt-3 leading-7 text-[#9aa6bd]">
-          Copy <span className="font-mono text-[#d4dcf0]">.env.example</span> to <span className="font-mono text-[#d4dcf0]">.env.local</span>, then set the public Supabase URL and anon key. No server secret belongs in this file.
+    <main style={{ 
+      display: "grid", 
+      minHeight: "100vh", 
+      placeItems: "center", 
+      background: "var(--color-bg)", 
+      padding: "0 20px",
+      color: "var(--color-text)"
+    }}>
+      <section style={{
+        maxWidth: "600px",
+        borderRadius: "var(--radius-modal)",
+        border: "1px solid var(--color-border)",
+        background: "var(--color-panel)",
+        padding: "32px"
+      }}>
+        <p style={{ 
+          fontSize: "11px", 
+          fontWeight: 800, 
+          textTransform: "uppercase", 
+          letterSpacing: "0.18em", 
+          color: "var(--color-accent-light)"
+        }}>
+          ProjectOS setup
+        </p>
+        <h1 style={{ 
+          marginTop: "8px", 
+          fontSize: "24px", 
+          fontWeight: 800, 
+          color: "#fff" 
+        }}>
+          Connect the local Supabase project
+        </h1>
+        <p style={{ 
+          marginTop: "12px", 
+          lineHeight: 1.7, 
+          color: "var(--color-text-subtle)" 
+        }}>
+          Copy <span style={{ fontFamily: "monospace", color: "#d4dcf0" }}>.env.example</span> to{" "}
+          <span style={{ fontFamily: "monospace", color: "#d4dcf0" }}>.env.local</span>, then set the 
+          public Supabase URL and anon key. No server secret belongs in this file.
         </p>
       </section>
     </main>
@@ -36,6 +71,7 @@ export default function App() {
       <Route path="/update-password" element={<UpdatePasswordPage />} />
       <Route element={<AuthGuard />}>
         <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
         <Route element={<WorkspaceLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/tasks" element={<MyTasksPage />} />

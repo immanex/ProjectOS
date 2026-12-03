@@ -1,0 +1,2 @@
+# Zustand stores will be placed here
+# Note: app-store.ts is currently in src/state/ and may be migrated here
