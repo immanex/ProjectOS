@@ -1,4 +1,4 @@
-import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
+﻿import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
 import { getNotionContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
 import { getNotionProperties, validateFieldMapping } from "../_shared/notion.ts";
 
@@ -14,9 +14,12 @@ Deno.serve(async (request) => {
   const context = await getNotionContext(request, body.workspaceId, body.connectionId, body.projectId);
   if (!context) return jsonResponse(request, { error: "FORBIDDEN_OR_CONNECTION_UNAVAILABLE" }, 403);
   try {
-    const dataSource = await notionRequestWithContext<unknown>(context, `data_sources/${encodeURIComponent(body.dataSourceId)}`);
-    const properties = getNotionProperties(dataSource);
+    const database = await notionRequestWithContext<unknown>(context, `databases/${encodeURIComponent(body.dataSourceId)}`);
+    const properties = getNotionProperties(database);
     if (!validateFieldMapping(body.fieldMapping, properties)) {
+      console.error("notion-map-source: INVALID_PROPERTY_MAPPING");
+      console.error("Selected mapping:", JSON.stringify(body.fieldMapping));
+      console.error("Available properties:", JSON.stringify(properties));
       return jsonResponse(request, { error: "INVALID_PROPERTY_MAPPING" }, 400);
     }
     const { data, error } = await context.client.rpc("save_notion_mapping", {
@@ -25,7 +28,14 @@ Deno.serve(async (request) => {
       p_data_source_id: body.dataSourceId,
       p_field_mapping: body.fieldMapping,
     });
-    if (error || typeof data !== "string") return jsonResponse(request, { error: "MAPPING_SAVE_FAILED" }, 400);
+    if (error || typeof data !== "string") {
+      console.error("notion-map-source: MAPPING_SAVE_FAILED", {
+        code: error?.code,
+        message: error?.message,
+        resultType: typeof data,
+      });
+      return jsonResponse(request, { error: "MAPPING_SAVE_FAILED" }, 400);
+    }
     return jsonResponse(request, { projectIntegrationId: data });
   } catch (error) {
     const code = error instanceof Error && "code" in error ? String((error as Error & { code: string }).code) : "NOTION_SCHEMA_UNAVAILABLE";
