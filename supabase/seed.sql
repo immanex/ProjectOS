@@ -1,0 +1,2 @@
+-- RLS fixtures are created temporarily with the local Auth Admin API in tests/rls.integration.ts.
+-- Keep this seed empty so a database reset never creates persistent test accounts or demo data.
