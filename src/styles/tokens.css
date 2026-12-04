@@ -72,6 +72,7 @@
   /* The brand gradient follows the logomark: light where strands meet, deep at the root */
   --gradient-brand: linear-gradient(135deg, #8c45fa 0%, #6a31e6 48%, #4519b8 100%);
   --gradient-primary: linear-gradient(180deg, #753eec 0%, #6429de 100%);
+  --gradient-panel: linear-gradient(150deg, #f7f3ff 0%, #ece2fe 44%, #d6c3fa 100%);
   --strand-from: #d9c9fb;
   --strand-to: #6a31e6;
   --wash-strong: rgb(160 110 255 / 0.2);
@@ -144,6 +145,7 @@
 
   --gradient-brand: linear-gradient(135deg, #8c45fa 0%, #6a31e6 48%, #4519b8 100%);
   --gradient-primary: linear-gradient(180deg, #7f4df2 0%, #7139ea 100%);
+  --gradient-panel: linear-gradient(150deg, #1d1532 0%, #281a4e 50%, #3a2280 100%);
   --strand-from: #3b2d63;
   --strand-to: #a67eff;
   --wash-strong: rgb(124 70 246 / 0.22);

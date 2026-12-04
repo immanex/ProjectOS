@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/auth-context";
 import { PageLoading } from "@/components/ui/states";
+import { internalPath } from "./return-path";
 import { emailLinkStatus, mayHaveSession } from "./session-hints";
 
 type AuthGuardProps = {
@@ -25,7 +26,7 @@ export function AuthGuard({ landing }: AuthGuardProps) {
     const linkStatus = emailLinkStatus(location);
     if (atRoot && !linkStatus) return landing;
     // Keep the query string: an invitation link is useless without its token.
-    const from = atRoot ? undefined : location.pathname + location.search;
+    const from = atRoot ? undefined : internalPath(location.pathname + location.search);
     return <Navigate to="/login" replace state={{ from, linkStatus }} />;
   }
 

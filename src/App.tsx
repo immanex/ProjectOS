@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthGuard } from "@/auth/auth-guard";
 import { useAuth } from "@/auth/auth-context";
 import { ConfigurationNotice } from "@/auth/configuration-notice";
+import { SignedOutRoute } from "@/auth/signed-out-route";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { ConfirmHost } from "@/components/ui/confirm-host";
 import { PageLoading } from "@/components/ui/states";
@@ -37,10 +38,11 @@ export default function App() {
       <ErrorBoundary resetKey={pathname} scope="page">
         <Suspense fallback={<PageLoading>Opening ProjectOS</PageLoading>}>
           <Routes>
-            <Route element={<AuthPage />}>
-              <Route path="/login" />
-              <Route path="/signup" />
-              <Route path="/forgot-password" />
+            {/* One page for all three, so a typed email survives moving between them. */}
+            <Route element={<SignedOutRoute><AuthPage /></SignedOutRoute>}>
+              <Route path="/login" element={null} />
+              <Route path="/signup" element={null} />
+              <Route path="/forgot-password" element={null} />
             </Route>
             <Route path="/update-password" element={<UpdatePasswordPage />} />
             <Route element={<AuthGuard landing={<LandingPage />} />}>

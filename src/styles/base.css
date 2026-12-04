@@ -89,6 +89,10 @@
   background-image: var(--gradient-primary);
 }
 
+@utility bg-brand-panel {
+  background-image: var(--gradient-panel);
+}
+
 /* Marketing sections share one measure and one gutter. */
 @utility container-page {
   width: 100%;

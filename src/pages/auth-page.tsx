@@ -1,56 +1,107 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
+import { AuthHeading, AuthLayout } from "@/auth/auth-layout";
+import { CheckEmail } from "@/auth/check-email";
+import { isInvitation, returnPath } from "@/auth/return-path";
+import type { LinkStatus } from "@/auth/session-hints";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { PasswordInput } from "@/components/ui/password-input";
 import { getSupabaseClient } from "@/lib/supabase";
 
 const emailSchema = z.email();
 const passwordSchema = z.string().min(8, "Use at least 8 characters.");
 
 type Mode = "sign-in" | "register" | "forgot";
+type FieldName = "name" | "email" | "password";
+/** Replaces the form once the next step is in the person's inbox. */
+type Pending = { kind: "confirm" | "confirm-first" | "recovery"; email: string };
+
+const paths: Record<Mode, string> = { "sign-in": "/login", register: "/signup", forgot: "/forgot-password" };
+const modeFor = (pathname: string): Mode => (pathname === paths.register ? "register" : pathname === paths.forgot ? "forgot" : "sign-in");
+
+const linkMessages: Record<LinkStatus, { tone: "success" | "warning"; text: string }> = {
+  confirmed: { tone: "success", text: "Your email address is confirmed. Sign in to continue." },
+  expired: { tone: "warning", text: "That confirmation link has expired or was already used. Try signing in. If your address still needs confirming, we'll send a new link." },
+  "recovery-expired": { tone: "warning", text: "That recovery link has expired or was already used. Enter your email to get a new one." },
+  "recovery-elsewhere": { tone: "warning", text: "Open a recovery link in the same browser you requested it from, or enter your email to get a new one here." },
+};
 
 function authMessage(error: unknown): string {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("invalid login credentials")) return "Email or password is incorrect.";
   if (message.includes("already registered")) return "We couldn't create that account. Try signing in or use password recovery.";
-  if (message.includes("rate limit")) return "Too many attempts. Please wait a moment and try again.";
+  if (message.includes("rate limit") || message.includes("only request this after")) return "Too many attempts. Please wait a moment and try again.";
   if (message.includes("password")) return "Choose a password with at least 8 characters.";
   return "We couldn't complete that request. Check your details and try again.";
 }
 
+const isUnconfirmed = (error: unknown) => error instanceof Error && error.message.toLowerCase().includes("email not confirmed");
+
 export default function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [mode, setMode] = useState<Mode>("sign-in");
+  const mode = modeFor(location.pathname);
+  const from = returnPath(location.state);
+  const invited = isInvitation(from);
+  const linkStatus = (location.state as { linkStatus?: LinkStatus | null } | null)?.linkStatus;
+
+  const form = useRef<HTMLFormElement>(null);
+  const previousMode = useRef(mode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [fieldError, setFieldError] = useState<{ field: FieldName; message: string } | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    // Changing between forms removes the button that was pressed, so put the cursor where typing continues.
+    if (previousMode.current === mode) return;
+    previousMode.current = mode;
+    const inputs = [...(form.current?.querySelectorAll("input") ?? [])];
+    (inputs.find((input) => !input.value) ?? inputs[0])?.focus();
+  }, [mode]);
+
+  function switchTo(next: Mode) {
+    setError("");
+    setFieldError(null);
+    setPending(null);
+    // Keeps the page they were heading for, but not the message about the link that brought them here.
+    navigate(paths[next], { replace: true, state: from === "/" ? null : { from } });
+  }
+
+  function reject(field: FieldName, message: string) {
+    setFieldError({ field, message });
+    form.current?.querySelector<HTMLInputElement>(`[name="${field}"]`)?.focus();
+  }
+
+  const errorFor = (field: FieldName) => (fieldError?.field === field ? fieldError.message : null);
+
+  function sendRecovery(address: string) {
+    return getSupabaseClient().auth.resetPasswordForEmail(address, {
+      redirectTo: `${window.location.origin}/update-password`,
+    });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setNotice("");
+    setFieldError(null);
 
     const parsedEmail = emailSchema.safeParse(email.trim());
-    if (!parsedEmail.success) {
-      setError("Enter a valid email address.");
-      return;
-    }
+    if (!parsedEmail.success) return reject("email", "Enter a valid email address.");
 
     if (mode !== "forgot") {
       const parsedPassword = passwordSchema.safeParse(password);
-      if (!parsedPassword.success) {
-        setError(parsedPassword.error.issues[0]?.message ?? "Enter a valid password.");
-        return;
-      }
+      if (!parsedPassword.success) return reject("password", parsedPassword.error.issues[0]?.message ?? "Enter a valid password.");
     }
 
-    if (mode === "register" && displayName.trim().length > 100) {
-      setError("Your name must be 100 characters or fewer.");
-      return;
-    }
+    if (mode === "register" && displayName.trim().length > 100) return reject("name", "Your name must be 100 characters or fewer.");
 
     setBusy(true);
     try {
@@ -61,111 +112,117 @@ export default function AuthPage() {
           password,
         });
         if (authError) throw authError;
-        const from = (location.state as { from?: string } | null)?.from;
-        navigate(from || "/", { replace: true });
+        navigate(from, { replace: true });
       } else if (mode === "register") {
         const { data, error: authError } = await supabase.auth.signUp({
           email: parsedEmail.data,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/`,
+            emailRedirectTo: `${window.location.origin}${from}`,
             data: { display_name: displayName.trim() || parsedEmail.data.split("@")[0] },
           },
         });
         if (authError) throw authError;
-        if (data.session) navigate("/", { replace: true });
-        else setNotice("Check your email to confirm your account, then sign in.");
+        if (data.session) navigate(from, { replace: true });
+        else setPending({ kind: "confirm", email: parsedEmail.data });
       } else {
-        const { error: authError } = await supabase.auth.resetPasswordForEmail(parsedEmail.data, {
-          redirectTo: `${window.location.origin}/update-password`,
-        });
+        const { error: authError } = await sendRecovery(parsedEmail.data);
         if (authError) throw authError;
-        setNotice("If an account exists for that email, a recovery link is on its way.");
+        setPending({ kind: "recovery", email: parsedEmail.data });
       }
     } catch (authError) {
-      setError(authMessage(authError));
+      if (mode === "sign-in" && isUnconfirmed(authError)) setPending({ kind: "confirm-first", email: parsedEmail.data });
+      else setError(authMessage(authError));
     } finally {
       setBusy(false);
     }
   }
 
-  const title = mode === "register" ? "Create your account" : mode === "forgot" ? "Reset your password" : "Welcome back";
+  async function resend({ kind, email: address }: Pending) {
+    try {
+      const { error: authError } = kind === "recovery"
+        ? await sendRecovery(address)
+        : await getSupabaseClient().auth.resend({
+          type: "signup", email: address, options: { emailRedirectTo: `${window.location.origin}${from}` },
+        });
+      return authError ? authMessage(authError) : null;
+    } catch (cause) {
+      return authMessage(cause);
+    }
+  }
 
+  if (pending) {
+    const address = <strong className="font-semibold text-foreground">{pending.email}</strong>;
+    return (
+      <AuthLayout>
+        <CheckEmail
+          key={pending.kind}
+          onBack={() => switchTo("sign-in")}
+          onChangeEmail={() => setPending(null)}
+          onResend={() => resend(pending)}
+          sent={pending.kind !== "confirm-first"}
+          title={pending.kind === "recovery" ? "Check your email" : "Confirm your email"}
+        >
+          {pending.kind === "confirm" && <p>Check your email to confirm your account. We sent a link to {address}.</p>}
+          {pending.kind === "confirm-first" && <p>{address} hasn't been confirmed yet. Open the link we emailed when you signed up, or ask for a new one.</p>}
+          {pending.kind === "recovery" && <p>If an account exists for that email, a recovery link is on its way to {address}. Open it in this browser.</p>}
+          {pending.kind !== "recovery" && invited && <p>If confirming doesn't take you to your new workspace, open your invitation link again.</p>}
+        </CheckEmail>
+      </AuthLayout>
+    );
+  }
+
+  const link = linkStatus ? linkMessages[linkStatus] : null;
   return (
-    <main className="grid min-h-svh place-items-center bg-[#080d18] px-5 py-10 text-[#e9edf5]">
-      <section className="w-full max-w-md rounded-2xl border border-[#26344a] bg-[#121a29] p-7 shadow-2xl sm:p-9">
-        <div className="mb-7 flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-[#8270ff] text-lg font-extrabold text-white shadow-[0_0_25px_#7061f94a]">P</span>
-          <span className="text-xl font-extrabold tracking-tight text-white">ProjectOS</span>
-        </div>
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">Your team's work, in one place</p>
-        <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white">{title}</h1>
-        <p className="mt-2 text-sm leading-6 text-[#8f9eb8]">
-          {mode === "register" ? "Create a secure workspace for your team." : mode === "forgot" ? "We'll email a secure recovery link if an account matches." : "Sign in to continue to your workspace."}
-        </p>
+    <AuthLayout>
+      {mode === "sign-in" && (
+        <AuthHeading title={invited ? "You've been invited" : "Welcome back"}>
+          {invited ? "Sign in to join the workspace. Use the email address your invitation was sent to." : "Sign in to your workspace."}
+        </AuthHeading>
+      )}
+      {mode === "register" && (
+        <AuthHeading title="Create your account">
+          {invited ? "You've been invited to a workspace. Use the email address your invitation was sent to." : "Next, you'll set up a workspace for your team."}
+        </AuthHeading>
+      )}
+      {mode === "forgot" && <AuthHeading title="Reset your password">Enter your email and we'll send you a link to choose a new one.</AuthHeading>}
 
-        <form className="mt-7 space-y-4" onSubmit={handleSubmit} noValidate>
-          {mode === "register" && (
-            <label className="block text-sm font-semibold text-[#b7c5d8]">
-              Your name
-              <input
-                autoComplete="name"
-                className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-[#e6edfc] outline-none placeholder:text-[#6f7d94] focus:border-[#8270ff]"
-                maxLength={100}
-                onChange={(event) => setDisplayName(event.target.value)}
-                placeholder="Name your teammates will recognize"
-                value={displayName}
-              />
-            </label>
-          )}
-          <label className="block text-sm font-semibold text-[#b7c5d8]">
-            Email
-            <input
-              autoComplete="email"
-              className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-[#e6edfc] outline-none placeholder:text-[#6f7d94] focus:border-[#8270ff]"
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              required
-              type="email"
-              value={email}
-            />
-          </label>
-          {mode !== "forgot" && (
-            <label className="block text-sm font-semibold text-[#b7c5d8]">
-              Password
-              <input
-                autoComplete={mode === "register" ? "new-password" : "current-password"}
-                className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-[#e6edfc] outline-none placeholder:text-[#6f7d94] focus:border-[#8270ff]"
-                minLength={8}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                type="password"
-                value={password}
-              />
-            </label>
-          )}
-          {error && <p className="rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-sm text-[#ffd0d8]" role="alert">{error}</p>}
-          {notice && <p className="rounded-lg border border-[#3c6a66] bg-[#1e3738] px-3 py-2 text-sm text-[#c6f1e7]" role="status">{notice}</p>}
-          <button
-            className="w-full rounded-lg border border-[#8e7dff] bg-[#7868f9] px-4 py-3 font-bold text-white transition hover:bg-[#8c7bff] disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={busy}
-            type="submit"
-          >
-            {busy ? "Please wait…" : mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : "Sign in"}
-          </button>
-        </form>
+      {link && <Notice className="mb-5" tone={link.tone}>{link.text}</Notice>}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-[#9aa6bd]">
-          {mode === "sign-in" ? (
-            <>
-              <button className="text-[#b5aaff] hover:underline" onClick={() => { setMode("forgot"); setError(""); setNotice(""); }} type="button">Forgot password?</button>
-              <button className="text-[#b5aaff] hover:underline" onClick={() => { setMode("register"); setError(""); setNotice(""); }} type="button">Create account</button>
-            </>
-          ) : (
-            <button className="text-[#b5aaff] hover:underline" onClick={() => { setMode("sign-in"); setError(""); setNotice(""); }} type="button">Back to sign in</button>
+      <form className="space-y-4" noValidate onSubmit={handleSubmit} ref={form}>
+        {mode === "register" && (
+          <Field error={errorFor("name")} label="Your name">
+            {(control) => (
+              <Input {...control} autoComplete="name" className="h-11" maxLength={100} name="name" onChange={(event) => setDisplayName(event.target.value)} placeholder="Name your teammates will recognize" value={displayName} />
+            )}
+          </Field>
+        )}
+        <Field error={errorFor("email")} label="Email">
+          {(control) => (
+            <Input {...control} autoComplete="email" className="h-11" inputMode="email" name="email" onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required type="email" value={email} />
           )}
-        </div>
-      </section>
-    </main>
+        </Field>
+        {mode !== "forgot" && (
+          <div>
+            <Field error={errorFor("password")} hint={mode === "register" && !errorFor("password") ? "At least 8 characters." : undefined} label="Password">
+              {(control) => (
+                <PasswordInput {...control} autoComplete={mode === "register" ? "new-password" : "current-password"} className="h-11" minLength={8} name="password" onChange={(event) => setPassword(event.target.value)} required value={password} />
+              )}
+            </Field>
+            {mode === "sign-in" && <Button className="mt-2 text-13" onClick={() => switchTo("forgot")} variant="link">Forgot password?</Button>}
+          </div>
+        )}
+        {error && <Notice tone="danger">{error}</Notice>}
+        <Button className="mt-2 w-full" loading={busy} size="lg" type="submit">
+          {mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : "Sign in"}
+        </Button>
+      </form>
+
+      <p className="mt-7 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+        {mode === "sign-in" && <>New to ProjectOS?<Button onClick={() => switchTo("register")} variant="link">Create account</Button></>}
+        {mode === "register" && <>Already have an account?<Button onClick={() => switchTo("sign-in")} variant="link">Sign in</Button></>}
+        {mode === "forgot" && <>Remembered it?<Button onClick={() => switchTo("sign-in")} variant="link">Back to sign in</Button></>}
+      </p>
+    </AuthLayout>
   );
 }

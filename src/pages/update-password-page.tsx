@@ -1,50 +1,68 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/auth-context";
+import { AuthHeading, AuthLayout } from "@/auth/auth-layout";
+import { recoveryLinkStatus } from "@/auth/session-hints";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
+import { PasswordInput } from "@/components/ui/password-input";
+import { PageLoading } from "@/components/ui/states";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export default function UpdatePasswordPage() {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  if (loading) return <main className="grid min-h-svh place-items-center bg-[#080d18] text-[#aab5ca]">Checking your recovery session…</main>;
-  if (!session) return <Navigate to="/login" replace />;
+  if (loading) return <PageLoading>Checking your recovery link</PageLoading>;
+  if (!session) {
+    const linkStatus = recoveryLinkStatus(location);
+    return <Navigate replace state={linkStatus ? { linkStatus } : null} to={linkStatus ? "/forgot-password" : "/login"} />;
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setError("");
+    setFieldError("");
     if (password.length < 8) {
-      setMessage("Use at least 8 characters.");
+      setFieldError("Use at least 8 characters.");
       return;
     }
     setBusy(true);
-    setMessage("");
     try {
-      const { error } = await getSupabaseClient().auth.updateUser({ password });
-      if (error) throw error;
+      const { error: updateError } = await getSupabaseClient().auth.updateUser({ password });
+      if (updateError) throw updateError;
     } catch {
-      setMessage("We couldn't update your password. Request a new recovery link and try again.");
+      setError("We couldn't update your password. Request a new recovery link and try again.");
       return;
     } finally {
       setBusy(false);
     }
-    setMessage("Your password has been updated.");
+    setSaved(true);
     window.setTimeout(() => navigate("/", { replace: true }), 800);
   }
 
   return (
-    <main className="grid min-h-svh place-items-center bg-[#080d18] px-5 text-[#e9edf5]">
-      <form className="w-full max-w-md rounded-2xl border border-[#26344a] bg-[#121a29] p-8" onSubmit={handleSubmit}>
-        <h1 className="text-2xl font-extrabold text-white">Choose a new password</h1>
-        <label className="mt-6 block text-sm font-semibold text-[#b7c5d8]">
-          New password
-          <input className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-[#e6edfc]" minLength={8} onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
-        </label>
-        {message && <p className="mt-4 text-sm text-[#c6f1e7]" role="status">{message}</p>}
-        <button className="mt-5 w-full rounded-lg bg-[#7868f9] px-4 py-3 font-bold text-white disabled:opacity-60" disabled={busy} type="submit">{busy ? "Saving…" : "Update password"}</button>
+    <AuthLayout>
+      <AuthHeading title="Choose a new password">For <span className="font-medium wrap-anywhere text-foreground">{session.user.email}</span></AuthHeading>
+      <form className="space-y-4" noValidate onSubmit={handleSubmit}>
+        {/* Lets password managers update the right entry. */}
+        <input autoComplete="username" className="hidden" readOnly type="email" value={session.user.email ?? ""} />
+        <Field error={fieldError} hint={fieldError ? undefined : "At least 8 characters."} label="New password">
+          {(control) => (
+            <PasswordInput {...control} autoComplete="new-password" className="h-11" minLength={8} onChange={(event) => setPassword(event.target.value)} required value={password} />
+          )}
+        </Field>
+        {error && <Notice tone="danger">{error}</Notice>}
+        {saved && <Notice tone="success">Your password has been updated.</Notice>}
+        <Button className="mt-2 w-full" disabled={saved} loading={busy} size="lg" type="submit">Update password</Button>
       </form>
-    </main>
+    </AuthLayout>
   );
 }
