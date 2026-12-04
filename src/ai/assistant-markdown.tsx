@@ -8,7 +8,7 @@ type MarkdownBlock =
 
 function normalizeMarkdown(value: string) {
   return value
-    .replace(/\\(?=[#*`>+\-])/gu, "")
+    .replace(/\\(?=[#*`>+-])/gu, "")
     .replace(/\r\n?/gu, "\n");
 }
 
