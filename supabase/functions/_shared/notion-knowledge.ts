@@ -42,6 +42,59 @@ function richText(value: unknown): string {
   }).join("");
 }
 
+function typedPropertyText(value: unknown, hint = ""): string {
+  if (hint === "rich_text" || hint === "title") return richText(value);
+  if (hint === "date") {
+    const date = asObject(value);
+    if (typeof date?.start !== "string") return "";
+    return typeof date.end === "string" ? `${date.start} to ${date.end}` : date.start;
+  }
+  if (hint === "select" || hint === "status") {
+    const selected = asObject(value);
+    return typeof selected?.name === "string" ? selected.name : "";
+  }
+  if (hint === "multi_select" || hint === "people" || hint === "files") {
+    if (!Array.isArray(value)) return "";
+    return value.map((entry) => {
+      const child = asObject(entry);
+      return typeof child?.name === "string" ? child.name : "";
+    }).filter(Boolean).join(", ");
+  }
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  const item = asObject(value);
+  if (!item) return "";
+  const type = typeof item.type === "string" ? item.type : "";
+  const typedValue = item[type];
+  if (type === "array" && Array.isArray(typedValue)) {
+    return typedValue.map(typedPropertyText).filter(Boolean).join(", ");
+  }
+  return typedPropertyText(typedValue, type);
+}
+
+export function notionPagePropertySegments(pageId: string, properties: Record<string, unknown>): NotionKnowledgeSegment[] {
+  return Object.entries(properties).slice(0, 100).flatMap(([rawName, rawProperty], index) => {
+    const name = rawName.replace(/\s+/gu, " ").trim().slice(0, 120);
+    const property = asObject(rawProperty);
+    const type = typeof property?.type === "string" ? property.type : "";
+    if (!name || type === "title") return [];
+    const text = typedPropertyText(property?.[type], type).replace(/\s+/gu, " ").trim().slice(0, 1_200);
+    if (!text) return [];
+    const propertyId = typeof property?.id === "string" && property.id.length <= 300
+      ? property.id
+      : `${pageId}:property:${index}`;
+    return [{ blockId: propertyId, blockType: `property: ${name}`, text: `${name}: ${text}` }];
+  });
+}
+
+export function addDocumentTitleToKnowledgeChunks(title: string, chunks: KnowledgeChunkInput[]): KnowledgeChunkInput[] {
+  const normalizedTitle = title.replace(/\s+/gu, " ").trim().slice(0, 300);
+  if (!normalizedTitle || chunks.length === 0) return chunks;
+  const splitTitle = normalizedTitle.replace(/([a-z0-9])([A-Z])/gu, "$1 $2");
+  const prefix = `Document title: ${normalizedTitle}\nTitle keywords: ${splitTitle}\n\n`;
+  return [{ ...chunks[0], content: `${prefix}${chunks[0].content}` }, ...chunks.slice(1)];
+}
+
 export function notionBlockText(block: NotionKnowledgeBlock): string {
   const type = typeof block.type === "string" ? block.type : "";
   const value = asObject(block[type]);

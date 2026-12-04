@@ -162,7 +162,6 @@ export default function IntegrationsPage() {
   const [selectedKnowledgeResource, setSelectedKnowledgeResource] = useState<KnowledgeResource | null>(null);
   const [knowledgeAudience, setKnowledgeAudience] = useState<"" | "private" | "workspace" | "project">("");
   const [knowledgeProjectId, setKnowledgeProjectId] = useState("");
-  const [showAllKnowledgeResources, setShowAllKnowledgeResources] = useState(false);
   const selectedKnowledgeResourceId = selectedKnowledgeResource?.id;
 
   useEffect(() => {
@@ -297,7 +296,8 @@ export default function IntegrationsPage() {
       && source.provider_resource_id === resource.container_resource_id)
       ?? sources.find((source) => source.connection_id === resource.connection_id
         && source.container_resource_id === resource.container_resource_id);
-    return parent?.display_name.replaceAll("\u00c2\u00b7", "\u00b7");
+    const displayName = parent?.display_name.replaceAll("\u00c2\u00b7", "\u00b7");
+    return displayName?.split(/\s+(?:\/|\u00b7)\s+/u)[0]?.trim() || displayName;
   }
 
   function selectKnowledgeResource(resource: KnowledgeResource) {
@@ -621,9 +621,50 @@ export default function IntegrationsPage() {
     : "MAPPING_SAVE_FAILED";
   const saveMappingErrorText = mappingSaveErrorMessage(saveMappingErrorCode);
   const knowledgeResources = knowledgeResourcesQuery.data ?? [];
-  const visibleKnowledgeResources = showAllKnowledgeResources ? knowledgeResources : knowledgeResources.slice(0, 5);
   const readyKnowledgeCount = knowledgeResources.filter((resource) => resource.index_status === "indexed").length;
   const needsIndexKnowledgeCount = knowledgeResources.filter((resource) => resource.index_status !== "indexed").length;
+  const knowledgeResourceGroups = new Map<string, typeof knowledgeResources>();
+  for (const resource of knowledgeResources) {
+    const groupName = knowledgeDatabaseTitle(resource) ?? "Pages outside Notion databases";
+    const group = knowledgeResourceGroups.get(groupName) ?? [];
+    group.push(resource);
+    knowledgeResourceGroups.set(groupName, group);
+  }
+
+  function renderKnowledgeResource(resource: (typeof knowledgeResources)[number]) {
+    const grants = (knowledgeGrantsQuery.data ?? []).filter((grant) => grant.resource_id === resource.id);
+    const connection = connectionsQuery.data?.find((item) => item.id === resource.connection_id);
+    const canManageResource = connection ? isConnectionManager(connection) : false;
+    const resourceIsIndexing = resource.index_status === "indexing" || resource.index_status === "queued";
+    const setupResource: KnowledgeResource = {
+      id: resource.id,
+      connectionId: resource.connection_id,
+      providerResourceId: resource.provider_resource_id,
+      kind: "page",
+      title: resource.display_name,
+      databaseTitle: knowledgeDatabaseTitle(resource),
+      url: resource.canonical_url,
+      status: resource.status,
+      indexStatus: resource.index_status,
+      lastIndexedAt: resource.last_indexed_at,
+    };
+    return <article className="flex flex-wrap items-center justify-between gap-4 py-4" key={resource.id}>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-white">{resource.display_name}</p>
+        <p className="mt-1 text-xs text-[#8190a9]">{resource.index_status === "indexed" ? "Ready for AI" : resourceIsIndexing ? "Indexing page…" : "Not indexed — AI cannot search this page yet"}{resource.last_indexed_at ? ` · Updated ${new Date(resource.last_indexed_at).toLocaleString()}` : ""}{resource.safe_index_error_code ? ` · ${resource.safe_index_error_code.replaceAll("_", " ")}` : ""}</p>
+        <p className="mt-1 text-xs text-[#9aaac5]">{canManageResource ? grants.length ? grants.map((grant) => grant.audience === "workspace" ? "Workspace" : projectName(grant.project_id!)).join(" · ") : "Private to connection owner" : "Authorized for your account"}</p>
+        {resource.canonical_url && <a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#b9adff] hover:underline" href={resource.canonical_url} rel="noreferrer" target="_blank">Open in Notion <ArrowUpRight size={12} /></a>}
+        {canManageResource && grants.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
+          {grants.map((grant) => <button className="rounded-lg border border-[#4b3644] px-2.5 py-1.5 text-[10px] font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending} key={`${grant.audience}:${grant.project_id ?? "workspace"}`} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: grant.project_id, audience: grant.audience })} type="button">Revoke {grant.audience === "workspace" ? "workspace access" : `${projectName(grant.project_id!)} access`}</button>)}
+        </div>}
+      </div>
+      {canManageResource && <div className="flex flex-wrap gap-2">
+        <button className={buttonClass} disabled={resourceIsIndexing || !knowledgeConnections.some((item) => item.id === resource.connection_id)} onClick={() => selectKnowledgeResource(setupResource)} type="button">{resourceIsIndexing ? "Indexing…" : resource.index_status === "indexed" ? "Refresh AI index" : grants.length ? "Finish indexing" : "Set up for AI"}</button>
+        <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending || grants.length === 0} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: null, audience: null })} type="button">Revoke all shares</button>
+        <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={removeKnowledgeResourceMutation.isPending || resource.status !== "available"} onClick={() => removeKnowledgeResourceMutation.mutate(resource.id)} type="button">Remove source</button>
+      </div>}
+    </article>;
+  }
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -664,8 +705,9 @@ export default function IntegrationsPage() {
         <div className="space-y-5 p-5">
           {knowledgeConnections.length > 0 ? <>
             <label className="block max-w-xl text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Knowledge Notion connection" className={selectClass} value={activeKnowledgeConnectionId} onChange={(event) => { setKnowledgeConnectionId(event.target.value); setKnowledgeItems([]); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); }}><option value="">Choose a connection</option>{knowledgeConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"} · {connection.connection_scope}</option>)}</select></label>
-            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); setKnowledgeItems([]); setSearchCursors({}); searchKnowledgeMutation.mutate({ query: knowledgeSearch.trim() }); }}><label className="sr-only" htmlFor="knowledge-search">Search Notion pages and databases</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id="knowledge-search" maxLength={200} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Search pages and databases" value={knowledgeSearch} /><button className={buttonClass} disabled={!activeKnowledgeConnectionId || searchKnowledgeMutation.isPending} type="submit">{searchKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{searchKnowledgeMutation.isPending ? "Searching…" : "Find resources"}</button></form>
-            {searchedKnowledge !== "" && <p className="text-xs text-[#8190a9]">Showing Notion matches for “{searchedKnowledge}”. Notion search returns matches, not a full workspace inventory.</p>}
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); setKnowledgeItems([]); setSearchCursors({}); searchKnowledgeMutation.mutate({ query: knowledgeSearch.trim() }); }}><label className="sr-only" htmlFor="knowledge-search">Find Notion pages and databases by name</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id="knowledge-search" maxLength={200} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Find a Notion page or database by name" value={knowledgeSearch} /><button className={buttonClass} disabled={!activeKnowledgeConnectionId || searchKnowledgeMutation.isPending} type="submit">{searchKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{searchKnowledgeMutation.isPending ? "Searching…" : "Find resources"}</button></form>
+            <p className="text-xs leading-5 text-[#8190a9]">This finds page and database names. After indexing, use <button className="font-semibold text-[#c1b7ff] underline" onClick={() => navigate("/knowledge")} type="button">Knowledge</button> to search page text, or <button className="font-semibold text-[#c1b7ff] underline" onClick={() => navigate("/assistant")} type="button">AI Assistant</button> to ask a question.</p>
+            {searchedKnowledge !== "" && <p className="text-xs text-[#8190a9]">Showing Notion name matches for “{searchedKnowledge}”. Notion search returns matches, not a full workspace inventory.</p>}
             {(searchKnowledgeMutation.isError || browseKnowledgeMutation.isError) && <p className="text-sm text-[#ffb9c6]" role="alert">Resource discovery failed. Confirm the page or database is shared with this connection and retry.</p>}
             {knowledgeItems.length > 0 && <div className="divide-y divide-[#263246] rounded-lg border border-[#2c3a53] px-4">{knowledgeItems.map((item) => <article className="flex flex-wrap items-center justify-between gap-3 py-3" key={`${item.kind}:${item.providerResourceId}`}><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="mt-1 text-xs capitalize text-[#8190a9]">{item.kind === "data_source" ? `Database · ${item.databaseTitle ?? "Notion database"}` : `Page · ${item.indexStatus.replaceAll("_", " ")}`}</p></div>{item.kind === "data_source" ? <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41] disabled:opacity-50" disabled={browseKnowledgeMutation.isPending} onClick={() => { setBrowsingDataSource({ id: item.providerResourceId, title: item.title }); setSelectedKnowledgeResource(null); setBrowseCursor(null); browseKnowledgeMutation.mutate({ dataSourceId: item.providerResourceId }); }} type="button">Browse pages</button> : <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41]" onClick={() => selectKnowledgeResource(item)} type="button">Select page</button>}</article>)}</div>}
             {(searchCursors.pages || searchCursors.dataSources) && !browsingDataSource && <button className="text-xs font-bold text-[#b9adff] underline disabled:opacity-50" disabled={searchKnowledgeMutation.isPending} onClick={() => searchKnowledgeMutation.mutate({ query: searchedKnowledge, cursors: searchCursors, append: true })} type="button">Load more matching resources</button>}
@@ -676,49 +718,24 @@ export default function IntegrationsPage() {
       </section>
 
       <section className={`${panelClass} mb-6`}>
-        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Discovered Notion pages</h2><p className="mt-1 text-xs text-[#8190a9]">Pages found in this connection. Only pages marked “Ready for AI” appear in AI answers; indexing a page lets you choose its audience.</p></header>
+        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Notion pages by database</h2><p className="mt-1 text-xs text-[#8190a9]">Expand a database to see its pages. Only pages marked “Ready for AI” appear in AI answers; indexing a page lets you choose its audience.</p></header>
         <div className="divide-y divide-[#263246] px-5">
           {!knowledgeResourcesQuery.isLoading && !knowledgeResourcesQuery.isError && knowledgeResources.length > 0 && <p className="py-3 text-xs font-semibold text-[#b8c5dc]">{readyKnowledgeCount} ready for AI · {needsIndexKnowledgeCount} need setup</p>}
           {knowledgeResourcesQuery.isLoading && <p className="py-4 text-sm text-[#8c9ab2]" role="status">Loading knowledge sources…</p>}
           {knowledgeResourcesQuery.isError && <p className="py-4 text-sm text-[#ffb9c6]" role="alert">Knowledge status could not load.</p>}
-          {visibleKnowledgeResources.map((resource) => {
-            const grants = (knowledgeGrantsQuery.data ?? []).filter((grant) => grant.resource_id === resource.id);
-            const connection = connectionsQuery.data?.find((item) => item.id === resource.connection_id);
-            const canManageResource = connection ? isConnectionManager(connection) : false;
-            const resourceIsIndexing = resource.index_status === "indexing" || resource.index_status === "queued";
-            const setupResource: KnowledgeResource = {
-              id: resource.id,
-              connectionId: resource.connection_id,
-              providerResourceId: resource.provider_resource_id,
-              kind: "page",
-              title: resource.display_name,
-              databaseTitle: knowledgeDatabaseTitle(resource),
-              url: resource.canonical_url,
-              status: resource.status,
-              indexStatus: resource.index_status,
-              lastIndexedAt: resource.last_indexed_at,
-            };
-            const databaseTitle = knowledgeDatabaseTitle(resource);
-            return <article className="flex flex-wrap items-center justify-between gap-4 py-4" key={resource.id}>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white">{resource.display_name}</p>
-                {databaseTitle && <p className="mt-1 truncate text-xs text-[#9aaac5]">In Notion database: {databaseTitle}</p>}
-                <p className="mt-1 text-xs text-[#8190a9]">{resource.index_status === "indexed" ? "Ready for AI" : resourceIsIndexing ? "Indexing page…" : "Not indexed — AI cannot search this page yet"}{resource.last_indexed_at ? ` · Updated ${new Date(resource.last_indexed_at).toLocaleString()}` : ""}{resource.safe_index_error_code ? ` · ${resource.safe_index_error_code.replaceAll("_", " ")}` : ""}</p>
-                <p className="mt-1 text-xs text-[#9aaac5]">{canManageResource ? grants.length ? grants.map((grant) => grant.audience === "workspace" ? "Workspace" : projectName(grant.project_id!)).join(" · ") : "Private to connection owner" : "Authorized for your account"}</p>
-                {resource.canonical_url && <a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#b9adff] hover:underline" href={resource.canonical_url} rel="noreferrer" target="_blank">Open in Notion <ArrowUpRight size={12} /></a>}
-                {canManageResource && grants.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
-                  {grants.map((grant) => <button className="rounded-lg border border-[#4b3644] px-2.5 py-1.5 text-[10px] font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending} key={`${grant.audience}:${grant.project_id ?? "workspace"}`} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: grant.project_id, audience: grant.audience })} type="button">Revoke {grant.audience === "workspace" ? "workspace access" : `${projectName(grant.project_id!)} access`}</button>)}
-                </div>}
-              </div>
-              {canManageResource && <div className="flex flex-wrap gap-2">
-                {resource.index_status !== "indexed" && <button className={buttonClass} disabled={resourceIsIndexing || !knowledgeConnections.some((item) => item.id === resource.connection_id)} onClick={() => selectKnowledgeResource(setupResource)} type="button">{resourceIsIndexing ? "Indexing…" : grants.length ? "Finish indexing" : "Set up for AI"}</button>}
-                <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending || grants.length === 0} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: null, audience: null })} type="button">Revoke all shares</button>
-                <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={removeKnowledgeResourceMutation.isPending || resource.status !== "available"} onClick={() => removeKnowledgeResourceMutation.mutate(resource.id)} type="button">Remove source</button>
-              </div>}
-            </article>;
+          {[...knowledgeResourceGroups.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([groupName, resources]) => {
+            const groupReadyCount = resources.filter((resource) => resource.index_status === "indexed").length;
+            const groupSetupCount = resources.filter((resource) => resource.index_status !== "indexed" && resource.index_status !== "indexing" && resource.index_status !== "queued").length;
+            const groupIndexingCount = resources.length - groupReadyCount - groupSetupCount;
+            return <details className="border-b border-[#263246] last:border-0" key={groupName}>
+              <summary className="group flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-4 [&::-webkit-details-marker]:hidden">
+                <div className="flex min-w-0 items-center gap-3"><ChevronDown className="shrink-0 text-[#a99fff] transition group-open:rotate-180" size={16} /><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{groupName}</p><p className="mt-1 text-xs text-[#8190a9]">{resources.length} {resources.length === 1 ? "page" : "pages"}</p></div></div>
+                <p className="text-xs text-[#9aaac5]">{groupReadyCount} ready{groupSetupCount ? ` · ${groupSetupCount} need setup` : ""}{groupIndexingCount ? ` · ${groupIndexingCount} indexing` : ""}</p>
+              </summary>
+              <div className="divide-y divide-[#263246] pl-4 sm:pl-7">{resources.map(renderKnowledgeResource)}</div>
+            </details>;
           })}
-          {!knowledgeResourcesQuery.isLoading && (knowledgeResourcesQuery.data?.length ?? 0) === 0 && <p className="py-8 text-center text-sm text-[#8c9ab2]">Selected and shared Notion pages will appear here.</p>}
-          {knowledgeResources.length > 5 && <button className="py-3 text-xs font-bold text-[#b9adff] underline" onClick={() => setShowAllKnowledgeResources((value) => !value)} type="button">{showAllKnowledgeResources ? "Show fewer pages" : `Show all ${knowledgeResources.length} pages`}</button>}
+          {!knowledgeResourcesQuery.isLoading && (knowledgeResourcesQuery.data?.length ?? 0) === 0 && <p className="py-8 text-center text-sm text-[#8c9ab2]">Search or browse Notion to discover pages. They will be grouped here by database.</p>}
           {(revokeKnowledgeAccessMutation.isError || removeKnowledgeResourceMutation.isError) && <p className="py-3 text-sm text-[#ffb9c6]" role="alert">Access could not be changed. Refresh and try again.</p>}
         </div>
       </section>

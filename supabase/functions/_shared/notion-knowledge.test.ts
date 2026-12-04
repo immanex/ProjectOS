@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDocumentTitleToKnowledgeChunks,
   chunkNotionKnowledge,
   collectNotionKnowledgeSegments,
+  notionPagePropertySegments,
   NotionKnowledgeLimitError,
 } from "./notion-knowledge.ts";
 
@@ -41,5 +43,37 @@ describe("Notion knowledge traversal", () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.every((chunk, index) => chunk.block_id === "block-1" && chunk.ordinal === index)).toBe(true);
     expect(chunks.every((chunk) => chunk.content.length <= 4_500)).toBe(true);
+  });
+
+  it("extracts readable Notion database property values without exposing property IDs as content", () => {
+    const segments = notionPagePropertySegments("page-1", {
+      Name: { id: "title-id", type: "title", title: [{ plain_text: "2026-12-04" }] },
+      Project: { id: "project-id", type: "rich_text", rich_text: [{ plain_text: "Project Atlas" }] },
+      Status: { id: "status-id", type: "status", status: { name: "In progress" } },
+      Due: { id: "due-id", type: "date", date: { start: "2026-12-05" } },
+      Complete: { id: "complete-id", type: "checkbox", checkbox: false },
+      Tags: { id: "tags-id", type: "multi_select", multi_select: [{ name: "Planning" }, { name: "Review" }] },
+    });
+
+    expect(segments.map((segment) => segment.text)).toEqual([
+      "Project: Project Atlas",
+      "Status: In progress",
+      "Due: 2026-12-05",
+      "Complete: No",
+      "Tags: Planning, Review",
+    ]);
+    expect(segments.map((segment) => segment.blockId)).toEqual(["project-id", "status-id", "due-id", "complete-id", "tags-id"]);
+  });
+
+  it("adds original and split title words to the searchable first chunk", () => {
+    const [first, second] = addDocumentTitleToKnowledgeChunks("ProjectOS Test", [
+      { ordinal: 0, block_id: "block-1", locator: "paragraph 1", content: "First section" },
+      { ordinal: 1, block_id: "block-2", locator: "paragraph 2", content: "Second section" },
+    ]);
+
+    expect(first.content).toContain("Document title: ProjectOS Test");
+    expect(first.content).toContain("Title keywords: Project OS Test");
+    expect(first.content).toContain("First section");
+    expect(second.content).toBe("Second section");
   });
 });

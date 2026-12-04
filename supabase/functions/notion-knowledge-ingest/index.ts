@@ -1,7 +1,7 @@
 import { getCorsHeaders, isUuid, jsonResponse, optionsResponse, readJsonBody } from "../_shared/ai.ts";
 import { getNotionResourceContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
 import { NotionApiError } from "../_shared/notion.ts";
-import { chunkNotionKnowledge, collectNotionKnowledgeSegments, NotionKnowledgeLimitError } from "../_shared/notion-knowledge.ts";
+import { addDocumentTitleToKnowledgeChunks, chunkNotionKnowledge, collectNotionKnowledgeSegments, notionPagePropertySegments, NotionKnowledgeLimitError } from "../_shared/notion-knowledge.ts";
 
 type NotionPage = {
   id?: string;
@@ -100,7 +100,7 @@ Deno.serve(async (request) => {
     if (!page || page.id !== context.resource.provider_resource_id) throw new Error("INVALID_PAGE_RESPONSE");
 
     let apiCalls = 0;
-    const segments = await collectNotionKnowledgeSegments(context.resource.provider_resource_id, async (blockId, cursor) => {
+    const blockSegments = await collectNotionKnowledgeSegments(context.resource.provider_resource_id, async (blockId, cursor) => {
       apiCalls++;
       if (apiCalls > 120) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
       const parameters = new URLSearchParams({ page_size: "100" });
@@ -111,12 +111,16 @@ Deno.serve(async (request) => {
       );
     }, { maxDepth: 8, maxBlocks: 2_000, maxPages: 120 });
 
-    const chunks = chunkNotionKnowledge(segments);
+    const title = pageTitle(page);
+    const segments = [...notionPagePropertySegments(context.resource.provider_resource_id, page.properties ?? {}), ...blockSegments];
+    if (segments.length === 0 && title) {
+      segments.push({ blockId: context.resource.provider_resource_id, blockType: "page_title", text: title });
+    }
+    const chunks = addDocumentTitleToKnowledgeChunks(title, chunkNotionKnowledge(segments));
     const serializedChunks = JSON.stringify(chunks);
     const contentBytes = new TextEncoder().encode(serializedChunks).byteLength;
     if (contentBytes > 900_000) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
 
-    const title = pageTitle(page);
     const canonicalUrl = safeNotionUrl(page.url);
     const editedAt = typeof page.last_edited_time === "string" && Number.isFinite(Date.parse(page.last_edited_time))
       ? new Date(page.last_edited_time).toISOString()
