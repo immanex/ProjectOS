@@ -9,12 +9,20 @@ type DecisionRow = { id: string; project_id: string; title: string; rationale: s
 type KnowledgeChunkRow = { id: string; document_id: string; content: string; created_at: string; relevance: number };
 type RankedKnowledgeChunk = KnowledgeChunkRow & { retrieval_score: number };
 type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: string | null; locator: string | null };
+type ConversationTurn = { role: "user" | "assistant"; content: string };
 
 function knowledgeSearchPlans(question: string) {
   const plans = [{ query: question, weight: 0.5 }];
   const asksAboutTasks = /\b(?:tasks?|action items?)\b/iu.test(question);
   const asksForUnfinished = /\b(?:open|unfinished|incomplete|outstanding|remaining|left|still|pending|to[- ]?do|not done|not completed|not\s+(?:yet\s+)?(?:started|begun)|unstarted|has(?:n't| not) started)\b/iu.test(question);
+  const asksForProjectWorkReport = /\b(?:focus|priorit(?:y|ies|ize|ise|ization)|next steps?|summari[sz](?:e|y)|report|project health|progress)\b/iu.test(question);
   const priority = question.match(/\b(high|medium|low)\s*[- ]?priority\b|\bpriority\s+(?:is\s+)?(high|medium|low)\b/iu);
+  if (asksAboutTasks || asksForProjectWorkReport) {
+    // Notion task rows are indexed as page content. Their structured fields
+    // ("Status", "Priority") are stable retrieval terms even when the source
+    // database name is absent from an older page revision.
+    plans.push({ query: "status", weight: 3 }, { query: "priority", weight: 3 });
+  }
   if (asksAboutTasks && asksForUnfinished) {
     ["in progress", "not started", "to do", "todo", "in review", "pending", "open", "blocked"]
       .forEach((query) => plans.push({ query, weight: 4 }));
@@ -28,8 +36,32 @@ function knowledgeSearchPlans(question: string) {
   return plans.filter((plan, index) => plans.findIndex((candidate) => candidate.query.toLocaleLowerCase() === plan.query.toLocaleLowerCase()) === index);
 }
 
-async function loadKnowledgeRecords(client: SupabaseClient, workspaceId: string, projectId: string | null, question: string): Promise<AIContextRecord[]> {
-  const plans = knowledgeSearchPlans(question);
+function parseConversation(value: unknown): ConversationTurn[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 8) return null;
+  const conversation: ConversationTurn[] = [];
+  let bytes = 0;
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const turn = entry as Record<string, unknown>;
+    if ((turn.role !== "user" && turn.role !== "assistant") || typeof turn.content !== "string"
+        || turn.content.trim().length === 0 || turn.content.length > 1_200) return null;
+    bytes += new TextEncoder().encode(turn.content).byteLength;
+    if (bytes > 8_000) return null;
+    conversation.push({ role: turn.role, content: turn.content.trim() });
+  }
+  return conversation;
+}
+
+async function loadKnowledgeRecords(
+  client: SupabaseClient,
+  workspaceId: string,
+  projectId: string | null,
+  question: string,
+  conversation: ConversationTurn[],
+): Promise<AIContextRecord[]> {
+  const retrievalQuestion = [...conversation.filter((turn) => turn.role === "user").map((turn) => turn.content), question].join("\n");
+  const plans = knowledgeSearchPlans(retrievalQuestion);
   const searchResults = await Promise.all(plans.map(async (plan) => ({
     plan,
     result: await client.rpc("search_knowledge_chunks", {
@@ -99,7 +131,7 @@ Deno.serve(async (request) => {
 
   const authorized = await authorizeUser(request);
   if (!authorized) return jsonResponse(request, { code: "UNAUTHENTICATED" }, 401);
-  const input = await readJsonBody(request);
+  const input = await readJsonBody(request, 24_000);
   const hasProjectId = Boolean(input && "project_id" in input);
   const hasWorkspaceId = Boolean(input && "workspace_id" in input);
   if (!input || hasProjectId === hasWorkspaceId
@@ -112,6 +144,8 @@ Deno.serve(async (request) => {
   if (!question || question.length > 4_000 || new TextEncoder().encode(question).byteLength > 8_000) {
     return jsonResponse(request, { code: "INVALID_REQUEST" }, 400);
   }
+  const conversation = parseConversation(input.conversation);
+  if (!conversation) return jsonResponse(request, { code: "INVALID_REQUEST" }, 400);
   const provider = getProviderConfig();
   if (!provider) return jsonResponse(request, { code: "AI_NOT_CONFIGURED" }, 503);
 
@@ -203,12 +237,12 @@ Deno.serve(async (request) => {
     );
   }
   try {
-    records.push(...await loadKnowledgeRecords(client, workspaceId, projectId, question));
+    records.push(...await loadKnowledgeRecords(client, workspaceId, projectId, question, conversation));
   } catch {
     return jsonResponse(request, { code: "KNOWLEDGE_CONTEXT_UNAVAILABLE" }, 500);
   }
 
-  const context = buildBoundedQuestionContext(question, records, provider.maxInputBytes);
+  const context = buildBoundedQuestionContext(question, records, provider.maxInputBytes, conversation);
   let providerResponse: Response;
   try {
     const providerRequest = buildAIProviderRequest(provider, [

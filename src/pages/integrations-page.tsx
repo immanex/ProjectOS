@@ -458,7 +458,7 @@ export default function IntegrationsPage() {
   });
 
   async function setUpAllNotionKnowledge() {
-    const connectionId = activeKnowledgeConnectionId;
+    const connectionId = resource.connectionId ?? activeKnowledgeConnectionId;
     const connection = knowledgeConnections.find((item) => item.id === connectionId);
     const audience = effectiveBulkKnowledgeAudience;
     if (!workspaceId || !connection || !audience || audience === "project" && !bulkKnowledgeProjectId) return;
@@ -1004,11 +1004,36 @@ export default function IntegrationsPage() {
             const groupReadyCount = resources.filter((resource) => resource.index_status === "indexed").length;
             const groupSetupCount = resources.filter((resource) => resource.index_status !== "indexed" && resource.index_status !== "indexing" && resource.index_status !== "queued").length;
             const groupIndexingCount = resources.length - groupReadyCount - groupSetupCount;
+            const groupConnectionIds = new Set(resources.map((resource) => resource.connection_id));
+            const groupContainerIds = new Set(resources.map((resource) => resource.container_resource_id).filter((id): id is string => Boolean(id)));
+            const groupConnectionId = groupConnectionIds.size === 1 ? [...groupConnectionIds][0] : null;
+            const groupContainerId = groupContainerIds.size === 1 ? [...groupContainerIds][0] : null;
+            const groupSource = groupConnectionId && groupContainerId
+              ? (knowledgeContainersQuery.data ?? []).find((source) =>
+                source.connection_id === groupConnectionId && source.provider_resource_id === groupContainerId)
+              : undefined;
+            const groupSetupResource: KnowledgeResource | null = groupSource
+              && groupConnectionId === activeKnowledgeConnectionId
+              && knowledgeConnections.some((connection) => connection.id === groupConnectionId)
+              ? {
+                id: groupSource.provider_resource_id,
+                connectionId: groupConnectionId,
+                providerResourceId: groupSource.provider_resource_id,
+                kind: "data_source",
+                title: groupName,
+                databaseTitle: groupName,
+                url: null,
+                status: "available",
+                indexStatus: groupReadyCount === resources.length ? "indexed" : "not_indexed",
+                lastIndexedAt: null,
+              }
+              : null;
             return <details className="border-b border-[#263246] last:border-0" key={groupName}>
               <summary className="group flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-4 [&::-webkit-details-marker]:hidden">
                 <div className="flex min-w-0 items-center gap-3"><ChevronDown className="shrink-0 text-[#a99fff] transition group-open:rotate-180" size={16} /><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{groupName}</p><p className="mt-1 text-xs text-[#8190a9]">{resources.length} {resources.length === 1 ? "page" : "pages"}</p></div></div>
                 <p className="text-xs text-[#9aaac5]">{groupReadyCount} ready{groupSetupCount ? ` · ${groupSetupCount} need setup` : ""}{groupIndexingCount ? ` · ${groupIndexingCount} indexing` : ""}</p>
               </summary>
+              {groupSetupResource && <div className="flex justify-end pb-3"><button className={buttonClass} disabled={bulkKnowledgeRunning || !effectiveBulkKnowledgeAudience || effectiveBulkKnowledgeAudience === "project" && !bulkKnowledgeProjectId} onClick={() => void setUpNotionDatabase(groupSetupResource)} type="button">{bulkKnowledgeRunning ? "Setting up…" : "Set up database for AI"}</button></div>}
               <div className="divide-y divide-[#263246] pl-4 sm:pl-7">{resources.map(renderKnowledgeResource)}</div>
             </details>;
           })}

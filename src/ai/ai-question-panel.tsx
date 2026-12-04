@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, LoaderCircle, Sparkles } from "lucide-react";
+import { ExternalLink, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { getSupabaseClient } from "@/lib/supabase";
 import { AssistantMarkdown } from "./assistant-markdown";
@@ -13,7 +13,8 @@ type SourceReference = {
   url: string | null;
   locator: string | null;
 };
-type Answer = { answer: string; sources: SourceReference[] };
+type ChatTurn = { question: string; answer: string; sources: SourceReference[] };
+type ConversationMessage = { role: "user" | "assistant"; content: string };
 
 const sourcesSchema = z.array(z.object({
   id: z.string().uuid(),
@@ -41,6 +42,75 @@ function functionError(status: number, body?: unknown) {
   return "The assistant is temporarily unavailable. No complete answer was generated.";
 }
 
+function boundedConversation(turns: ChatTurn[]): ConversationMessage[] {
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  const messages: ConversationMessage[] = [];
+  for (const turn of turns.slice(-4).reverse()) {
+    for (const message of [
+      { role: "assistant" as const, content: turn.answer },
+      { role: "user" as const, content: turn.question },
+    ]) {
+      let content = message.content.slice(0, 1_200);
+      while (content && bytes + encoder.encode(content).byteLength > 7_000) {
+        content = content.slice(0, Math.floor(content.length * 0.75));
+      }
+      if (!content) continue;
+      bytes += encoder.encode(content).byteLength;
+      messages.push({ role: message.role, content });
+    }
+    if (bytes >= 7_000) break;
+  }
+  return messages.reverse();
+}
+
+function Sources({ sources }: { sources: SourceReference[] }) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-[#33445f] pt-4">
+      <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#9aaac5]">Sources</p>
+      <ul className="space-y-2">
+        {sources.map((source) => (
+          <li className="rounded-lg bg-[#172338] p-3" key={source.id}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#303653] px-1.5 py-0.5 text-[10px] font-bold text-[#d5ccff]">[{source.citation_id}]</span>
+              <p className="text-xs font-bold text-[#dce4f5]">
+                {source.title}<span className="ml-1 font-normal capitalize text-[#9a8fff]">· {source.type}</span>
+                {source.locator && <span className="ml-2 font-normal text-[#9aaac5]">{source.locator}</span>}
+              </p>
+              {source.url && <a className="ml-auto inline-flex items-center gap-1 text-[10px] font-bold text-[#b9adff]" href={source.url} rel="noreferrer" target="_blank">Open source <ExternalLink size={11} /></a>}
+            </div>
+            <p className="mt-2 text-xs leading-5 text-[#8999b2]">{source.excerpt}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ChatTurnView({ turn, pending }: { turn: ChatTurn; pending: boolean }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <div className="max-w-[90%] rounded-xl border border-[#4b4385] bg-[#28254c] px-4 py-3 text-sm text-[#eeeaff] sm:max-w-[80%]">
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[#b9adff]">You</p>
+          <p className="whitespace-pre-wrap">{turn.question}</p>
+        </div>
+      </div>
+      <article className="rounded-xl border border-[#394e6c] bg-[#1b2940] p-5">
+        <h3 className="flex items-center gap-2 text-sm font-bold text-[#dbe5ff]"><Sparkles className="text-[#b5aaff]" size={15} />ProjectOS</h3>
+        {turn.answer
+          ? <AssistantMarkdown text={turn.answer} />
+          : pending
+            ? <p className="mt-3 text-sm text-[#b7c5d8]" role="status"><LoaderCircle className="mr-2 inline animate-spin" size={14} />Retrieving authorized project context…</p>
+            : <p className="mt-3 text-sm text-[#b7c5d8]">No answer was generated.</p>}
+        <Sources sources={turn.sources} />
+        {turn.answer && <p className="mt-4 text-[10px] text-[#71819a]">Claims cite sources checked for this answer.</p>}
+      </article>
+    </div>
+  );
+}
+
 export function AIQuestionPanel({
   title,
   description,
@@ -55,7 +125,8 @@ export function AIQuestionPanel({
   suggestions: string[];
 }) {
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [activeTurn, setActiveTurn] = useState<ChatTurn | null>(null);
   const [errorText, setErrorText] = useState("");
   const [busy, setBusy] = useState(false);
   const requestController = useRef<AbortController | null>(null);
@@ -64,9 +135,13 @@ export function AIQuestionPanel({
 
   async function askQuestion(suggested?: string) {
     const input = (suggested ?? question).trim();
-    if (!input || input.length > 4_000 || disabledReason) return;
-    setQuestion(input);
-    setAnswer({ answer: "", sources: [] });
+    if (!input || input.length > 4_000 || disabledReason || busy) return;
+
+    const completedHistory = activeTurn?.answer ? [...history, activeTurn] : history;
+    const conversation = boundedConversation(completedHistory);
+    setHistory(completedHistory);
+    setActiveTurn({ question: input, answer: "", sources: [] });
+    setQuestion("");
     setErrorText("");
     setBusy(true);
     const controller = new AbortController();
@@ -75,15 +150,15 @@ export function AIQuestionPanel({
       const client = getSupabaseClient();
       const { data: sessionData, error: sessionError } = await client.auth.getSession();
       if (sessionError || !sessionData.session?.access_token) throw new Error("UNAUTHENTICATED");
-      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/u, "")}/functions/v1/ai-query`, {
+      const response = await fetch(import.meta.env.VITE_SUPABASE_URL.replace(/\/$/u, "") + "/functions/v1/ai-query", {
         method: "POST",
         headers: {
           apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${sessionData.session.access_token}`,
+          Authorization: "Bearer " + sessionData.session.access_token,
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         },
-        body: JSON.stringify({ ...scope, question: input }),
+        body: JSON.stringify({ ...scope, question: input, conversation }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -106,11 +181,11 @@ export function AIQuestionPanel({
         try { payload = JSON.parse(dataLine); } catch { streamError = "The assistant returned an invalid response."; return; }
         if (eventName === "token" && typeof payload === "object" && payload !== null && "delta" in payload && typeof payload.delta === "string") {
           receivedText ||= payload.delta.length > 0;
-          setAnswer((current) => ({ answer: `${current?.answer ?? ""}${payload.delta}`, sources: current?.sources ?? [] }));
+          setActiveTurn((current) => current ? { ...current, answer: current.answer + payload.delta } : current);
         } else if (eventName === "sources" && typeof payload === "object" && payload !== null && "sources" in payload) {
           const parsed = sourcesSchema.safeParse(payload.sources);
           if (!parsed.success) { streamError = "The assistant returned invalid source references."; return; }
-          setAnswer((current) => ({ answer: current?.answer ?? "", sources: parsed.data }));
+          setActiveTurn((current) => current ? { ...current, sources: parsed.data } : current);
         } else if (eventName === "error") {
           streamError = "The assistant is temporarily unavailable. No complete answer was generated.";
         }
@@ -128,7 +203,7 @@ export function AIQuestionPanel({
       if (!receivedText) throw new Error("The assistant returned an empty answer.");
     } catch (error) {
       if (controller.signal.aborted) return;
-      setAnswer(null);
+      setActiveTurn(null);
       setErrorText(error instanceof Error && error.message !== "UNAUTHENTICATED"
         ? error.message
         : error instanceof Error ? "Your session has expired. Sign in again before asking a question." : "The assistant is temporarily unavailable.");
@@ -138,14 +213,32 @@ export function AIQuestionPanel({
     }
   }
 
+  const chatId = title.toLowerCase().replaceAll(" ", "-") + "-question";
+
   return (
     <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-      <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#8190a9]">{description}</p></header>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4">
+        <div><h2 className="text-sm font-bold text-[#eff4ff]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#8190a9]">{description}</p></div>
+        {(history.length > 0 || activeTurn) && <button className="inline-flex items-center gap-2 rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202c41] disabled:opacity-50" disabled={busy} onClick={() => { setHistory([]); setActiveTurn(null); setErrorText(""); }} type="button"><RotateCcw size={13} />New chat</button>}
+      </header>
       <div className="p-5 sm:p-6">
-        {disabledReason ? <div className="rounded-xl border border-[#55516d] bg-[#25243b] p-5"><p className="text-sm font-bold text-[#d8d2f4]">{disabledReason}</p></div> : <div className="rounded-xl border border-[#544b8b] bg-gradient-to-br from-[#28254c] to-[#18263f] p-5"><div className="flex items-center gap-2 text-sm font-extrabold text-[#dad0ff]"><Sparkles size={16} /> Ask ProjectOS</div><form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void askQuestion(); }}><label className="sr-only" htmlFor={`${title.replaceAll(" ", "-").toLowerCase()}-question`}>Ask a question</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id={`${title.replaceAll(" ", "-").toLowerCase()}-question`} maxLength={4_000} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about decisions, priorities, or connected pages" value={question} /><button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-4 py-3 text-sm font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={busy || !question.trim()} type="submit">{busy ? <LoaderCircle className="animate-spin" size={15} /> : <Sparkles size={15} />}{busy ? "Thinking…" : "Ask"}</button></form><p className="mt-3 text-[11px] leading-5 text-[#aab7cf]">After a page is re-indexed, Notion retrieval searches its title, readable database fields, and page content by keyword. Related-meaning search is not enabled yet.</p><div className="mt-3 flex flex-wrap gap-2">{suggestions.map((prompt) => <button className="rounded-full border border-[#384561] bg-[#202a42] px-3 py-1.5 text-[10px] font-semibold text-[#c4cfff] hover:border-[#857cdb] disabled:opacity-50" disabled={busy} key={prompt} onClick={() => void askQuestion(prompt)} type="button">{prompt}</button>)}</div></div>}
+        {disabledReason
+          ? <div className="rounded-xl border border-[#55516d] bg-[#25243b] p-5"><p className="text-sm font-bold text-[#d8d2f4]">{disabledReason}</p></div>
+          : <div className="rounded-xl border border-[#544b8b] bg-gradient-to-br from-[#28254c] to-[#18263f] p-5">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-[#dad0ff]"><Sparkles size={16} />Ask ProjectOS</div>
+            <form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void askQuestion(); }}>
+              <label className="sr-only" htmlFor={chatId}>Ask a question</label>
+              <input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id={chatId} maxLength={4_000} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a follow-up or a project question" value={question} />
+              <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-4 py-3 text-sm font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={busy || !question.trim()} type="submit">{busy ? <LoaderCircle className="animate-spin" size={15} /> : <Sparkles size={15} />}{busy ? "Thinking…" : "Ask"}</button>
+            </form>
+            <p className="mt-3 text-[11px] leading-5 text-[#aab7cf]">Answers use current project records and authorized Notion pages. Related-meaning search is not enabled yet.</p>
+            <div className="mt-3 flex flex-wrap gap-2">{suggestions.map((prompt) => <button className="rounded-full border border-[#384561] bg-[#202a42] px-3 py-1.5 text-[10px] font-semibold text-[#c4cfff] hover:border-[#857cdb] disabled:opacity-50" disabled={busy} key={prompt} onClick={() => void askQuestion(prompt)} type="button">{prompt}</button>)}</div>
+          </div>}
         {errorText && <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">{errorText}</p>}
-        {busy && <p className="mt-5 text-sm text-[#b7c5d8]" role="status">Retrieving authorized context…</p>}
-        {answer && <article className="mt-5 rounded-xl border border-[#394e6c] bg-[#1b2940] p-5"><h3 className="flex items-center gap-2 text-sm font-bold text-[#dbe5ff]"><Sparkles size={15} className="text-[#b5aaff]" /> Answer</h3><AssistantMarkdown text={answer.answer} />{answer.sources.length > 0 && <div className="mt-4 border-t border-[#33445f] pt-4"><p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#9aaac5]">Sources</p><ul className="space-y-2">{answer.sources.map((source) => <li className="rounded-lg bg-[#172338] p-3" key={`${source.type}-${source.id}`}><div className="flex flex-wrap items-center gap-2"><span className="rounded bg-[#303653] px-1.5 py-0.5 text-[10px] font-bold text-[#d5ccff]">[{source.citation_id}]</span><p className="text-xs font-bold text-[#dce4f5]">{source.title}<span className="ml-1 font-normal capitalize text-[#9a8fff]">· {source.type}</span>{source.locator && <span className="ml-2 font-normal text-[#9aaac5]">{source.locator}</span>}</p>{source.url && <a className="ml-auto inline-flex items-center gap-1 text-[10px] font-bold text-[#b9adff]" href={source.url} rel="noreferrer" target="_blank">Open source <ExternalLink size={11} /></a>}</div><p className="mt-2 text-xs leading-5 text-[#8999b2]">{source.excerpt}</p></li>)}</ul></div>}<p className="mt-4 text-[10px] text-[#71819a]">Claims cite sources checked against your current access. Facts, inferences, and recommendations are distinguished when relevant.</p></article>}
+        <div aria-live="polite" className="mt-5 space-y-5">
+          {history.map((turn, index) => <ChatTurnView key={"history-" + index} pending={false} turn={turn} />)}
+          {activeTurn && <ChatTurnView pending={busy} turn={activeTurn} />}
+        </div>
       </div>
     </section>
   );
