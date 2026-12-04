@@ -14,11 +14,16 @@ function knowledgeSearchPlans(question: string) {
   const plans = [{ query: question, weight: 0.5 }];
   const asksAboutTasks = /\b(?:tasks?|action items?)\b/iu.test(question);
   const asksForUnfinished = /\b(?:open|unfinished|incomplete|outstanding|remaining|left|still|pending|to[- ]?do|not done|not completed|not\s+(?:yet\s+)?(?:started|begun)|unstarted|has(?:n't| not) started)\b/iu.test(question);
+  const priority = question.match(/\b(high|medium|low)\s*[- ]?priority\b|\bpriority\s+(?:is\s+)?(high|medium|low)\b/iu);
   if (asksAboutTasks && asksForUnfinished) {
     ["in progress", "not started", "to do", "todo", "in review", "pending", "open", "blocked"]
       .forEach((query) => plans.push({ query, weight: 4 }));
   } else if (asksAboutTasks) {
     plans.push({ query: "task", weight: 1 });
+  }
+  if (asksAboutTasks && priority) {
+    const value = (priority[1] || priority[2]).toLocaleLowerCase();
+    plans.push({ query: value, weight: 5 }, { query: "priority", weight: 3 });
   }
   return plans.filter((plan, index) => plans.findIndex((candidate) => candidate.query.toLocaleLowerCase() === plan.query.toLocaleLowerCase()) === index);
 }
