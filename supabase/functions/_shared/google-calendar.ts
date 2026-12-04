@@ -153,7 +153,10 @@ export async function googleCalendarRequest(
     throw new GoogleCalendarError("GOOGLE_CALENDAR_UNAVAILABLE", 502);
   }
   if (!response.ok) {
-    if (response.status === 403 || response.status === 404) throw new GoogleCalendarError("GOOGLE_CALENDAR_ACCESS_DENIED", 403);
+    if (response.status === 400) throw new GoogleCalendarError("GOOGLE_REQUEST_INVALID", 400);
+    if (response.status === 403) throw new GoogleCalendarError("GOOGLE_CALENDAR_ACCESS_DENIED", 403);
+    if (response.status === 404) throw new GoogleCalendarError("GOOGLE_EVENT_NOT_FOUND", 404);
+    if (response.status === 409) throw new GoogleCalendarError("GOOGLE_EVENT_CONFLICT", 409);
     if (response.status === 429) throw new GoogleCalendarError("GOOGLE_CALENDAR_RATE_LIMITED", 429);
     throw new GoogleCalendarError("GOOGLE_CALENDAR_UNAVAILABLE", 502);
   }

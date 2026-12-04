@@ -15,6 +15,35 @@ type SourceReference = {
   locator: string | null;
 };
 type ChatTurn = { question: string; answer: string; sources: SourceReference[] };
+type CalendarPlan = {
+  actionId: string;
+  calendarName: string;
+  input: { summary: string; description: string | null; location: string | null;
+    start_iso: string; end_iso: string; attendees: string[]; reminders_minutes: number[];
+    create_meet: boolean };
+  busy: Array<{ start: string; end: string }>;
+  rationale: string | null;
+  status: "pending_confirmation" | "executing" | "succeeded" | "failed" | "reconciliation_required";
+  eventUrl?: string | null;
+  meetUrl?: string | null;
+  meetLinkPending?: boolean;
+};
+type CalendarChoice = { id: string; name: string };
+
+function schedulingIntent(value: string) {
+  return /\b(schedule|book|set up|arrange)\b.{0,120}\b(meeting|call|appointment)\b/iu.test(value);
+}
+
+async function invokeJson(name: string, body: Record<string, unknown>) {
+  const { data, error } = await getSupabaseClient().functions.invoke(name, { body });
+  if (!error) return { status: 200, value: data as Record<string, unknown> };
+  const response = (error as { context?: unknown }).context;
+  if (response instanceof Response) {
+    try { return { status: response.status, value: await response.clone().json() as Record<string, unknown> }; }
+    catch { return { status: response.status, value: {} as Record<string, unknown> }; }
+  }
+  return { status: 502, value: {} as Record<string, unknown> };
+}
 
 const sourcesSchema = z.array(z.object({
   id: z.string().uuid(),
@@ -116,6 +145,10 @@ export function AIQuestionPanel({
   const [activeTurn, setActiveTurn] = useState<ChatTurn | null>(null);
   const [errorText, setErrorText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [calendarPlan, setCalendarPlan] = useState<CalendarPlan | null>(null);
+  const [calendarChoices, setCalendarChoices] = useState<CalendarChoice[]>([]);
+  const [schedulingRequest, setSchedulingRequest] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
   const requestController = useRef<AbortController | null>(null);
   const restoreGeneration = useRef(0);
   const permissionRevision = useRef<number | null>(null);
@@ -166,6 +199,8 @@ export function AIQuestionPanel({
         restoreGeneration.current++;
         setHistory([]);
         setActiveTurn(null);
+        setCalendarPlan(null);
+        setCalendarChoices([]);
         setConversationId(null);
         setErrorText("Your access changed. This chat was cleared; start a new question to use current permissions.");
       }
@@ -184,6 +219,110 @@ export function AIQuestionPanel({
     };
   }, [scopedWorkspaceId]);
 
+  async function prepareCalendarAction(requestText: string, resourceId?: string) {
+    if (!scopedWorkspaceId) throw new Error("Workspace unavailable.");
+    const { status, value } = await invokeJson("calendar-action-plan", {
+      workspaceId: scopedWorkspaceId,
+      ...(projectId ? { projectId } : {}),
+      ...(resourceId ? { resourceId } : {}),
+      request: requestText,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    if (status === 409 && value.code === "CALENDAR_SELECTION_REQUIRED"
+        && Array.isArray(value.calendars)) {
+      setCalendarChoices(value.calendars as CalendarChoice[]);
+      setSchedulingRequest(requestText);
+      setActiveTurn({ question: requestText,
+        answer: "Choose which connected calendar should receive this meeting. No event has been created.", sources: [] });
+      return;
+    }
+    if (status === 409 && value.code === "NO_WRITABLE_CALENDAR") {
+      throw new Error("Connect Google Calendar, find its calendars, and choose a calendar you can edit before scheduling.");
+    }
+    if (status >= 400) {
+      throw new Error(value.code === "AI_RATE_LIMITED" ? "The AI request limit has been reached. Try again later."
+        : value.code === "CALENDAR_AVAILABILITY_UNAVAILABLE" ? "Google Calendar availability could not be checked. Please try again."
+          : value.code === "AI_PLAN_INVALID" ? "I could not make a safe event plan. Please give a specific future date, time, and meeting purpose."
+            : "The meeting could not be planned. Check Calendar access and try again.");
+    }
+    if (typeof value.clarification === "string") {
+      setCalendarChoices([]);
+      setActiveTurn({ question: requestText, answer: value.clarification, sources: [] });
+      return;
+    }
+    if (typeof value.actionId !== "string" || typeof value.calendarName !== "string"
+        || !value.input || typeof value.input !== "object") throw new Error("The event plan was incomplete. Please try again.");
+    setCalendarChoices([]);
+    setCalendarPlan({
+      actionId: value.actionId, calendarName: value.calendarName,
+      input: value.input as CalendarPlan["input"],
+      busy: Array.isArray(value.busy) ? value.busy as CalendarPlan["busy"] : [],
+      rationale: typeof value.rationale === "string" ? value.rationale : null,
+      status: "pending_confirmation",
+    });
+    setActiveTurn({ question: requestText,
+      answer: "I prepared a Google Calendar event for your review below. Nothing has been created yet.", sources: [] });
+  }
+
+  async function refreshActionResult(actionId: string) {
+    const { data } = await getSupabaseClient().from("external_action_requests")
+      .select("status, result, safe_error_code").eq("id", actionId).maybeSingle();
+    if (!data) {
+      setCalendarPlan((current) => current ? { ...current, status: "reconciliation_required" } : current);
+      setErrorText("The action outcome is unclear. Use Check outcome before making another meeting.");
+      return;
+    }
+    const result = data.result as { event_url?: string | null; meet_url?: string | null } | null;
+    const status = data.status as CalendarPlan["status"];
+    setCalendarPlan((current) => current ? { ...current, status,
+      eventUrl: result?.event_url ?? null, meetUrl: result?.meet_url ?? null } : current);
+    if (status === "failed") setErrorText("Google Calendar rejected the event. No successful creation was recorded.");
+    if (status === "reconciliation_required" || status === "executing") {
+      setErrorText("The provider outcome needs verification. Use Check outcome before making another meeting.");
+    }
+  }
+
+  async function confirmCalendarAction() {
+    if (!calendarPlan || calendarPlan.status !== "pending_confirmation" || actionBusy) return;
+    setActionBusy(true); setErrorText("");
+    const actionId = calendarPlan.actionId;
+    try {
+      const { error } = await getSupabaseClient().rpc("confirm_calendar_event_action", { p_action_id: actionId });
+      if (error) throw new Error("The plan expired or your access changed. Ask again to prepare a new event.");
+      setCalendarPlan((current) => current ? { ...current, status: "executing" } : current);
+      const { status, value } = await invokeJson("calendar-action-execute", { actionId, operation: "execute" });
+      if (status < 300 && value.status === "succeeded") {
+        setCalendarPlan((current) => current ? { ...current, status: "succeeded",
+          eventUrl: typeof value.eventUrl === "string" ? value.eventUrl : null,
+          meetUrl: typeof value.meetUrl === "string" ? value.meetUrl : null,
+          meetLinkPending: value.meetLinkPending === true } : current);
+        setActiveTurn((current) => current ? { ...current,
+          answer: "Google Calendar confirmed the event. You can open the verified result below." } : current);
+      } else await refreshActionResult(actionId);
+    } catch (cause) {
+      setErrorText(cause instanceof Error ? cause.message : "The event could not be confirmed.");
+      await refreshActionResult(actionId);
+    } finally { setActionBusy(false); }
+  }
+
+  async function reconcileCalendarAction() {
+    if (!calendarPlan || actionBusy) return;
+    setActionBusy(true); setErrorText("");
+    const { status, value } = await invokeJson("calendar-action-execute", {
+      actionId: calendarPlan.actionId, operation: "reconcile",
+    });
+    if (status < 300 && value.status === "succeeded") {
+      setCalendarPlan((current) => current ? { ...current, status: "succeeded",
+        eventUrl: typeof value.eventUrl === "string" ? value.eventUrl : null,
+        meetUrl: typeof value.meetUrl === "string" ? value.meetUrl : null } : current);
+      setActiveTurn((current) => current ? { ...current,
+        answer: "Google Calendar confirmed the event. You can open the verified result below." } : current);
+    } else {
+      await refreshActionResult(calendarPlan.actionId);
+    }
+    setActionBusy(false);
+  }
+
   async function askQuestion(suggested?: string) {
     const input = (suggested ?? question).trim();
     if (!input || input.length > 4_000 || disabledReason || busy) return;
@@ -193,6 +332,8 @@ export function AIQuestionPanel({
     setActiveTurn({ question: input, answer: "", sources: [] });
     setQuestion("");
     setErrorText("");
+    setCalendarPlan(null);
+    setCalendarChoices([]);
     setBusy(true);
     const controller = new AbortController();
     requestController.current = controller;
@@ -201,6 +342,10 @@ export function AIQuestionPanel({
       const { data: sessionData, error: sessionError } = await client.auth.getSession();
       if (sessionError || !sessionData.session?.access_token) throw new Error("UNAUTHENTICATED");
       if (!scopedWorkspaceId) throw new Error("WORKSPACE_UNAVAILABLE");
+      if (schedulingIntent(input)) {
+        await prepareCalendarAction(input);
+        return;
+      }
       let currentConversationId = conversationId;
       if (!currentConversationId) {
         restoreGeneration.current++;
@@ -292,6 +437,8 @@ export function AIQuestionPanel({
               setHistory([]);
               setActiveTurn(null);
               setErrorText("");
+              setCalendarPlan(null);
+              setCalendarChoices([]);
             }}
             type="button"
           ><RotateCcw size={13} />New chat</button>
@@ -307,7 +454,7 @@ export function AIQuestionPanel({
               <input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id={chatId} maxLength={4_000} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a follow-up or a project question" value={question} />
               <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-4 py-3 text-sm font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={busy || !question.trim()} type="submit">{busy ? <LoaderCircle className="animate-spin" size={15} /> : <Sparkles size={15} />}{busy ? "Thinking…" : "Ask"}</button>
             </form>
-            <p className="mt-3 text-[11px] leading-5 text-[#aab7cf]">Answers use current project records and authorized Notion pages. Related-meaning search is not enabled yet.</p>
+            <p className="mt-3 text-[11px] leading-5 text-[#aab7cf]">Answers use authorized project records, Notion pages, imported chats, and connected calendars. Scheduling a meeting prepares an event for your confirmation.</p>
             <div className="mt-3 flex flex-wrap gap-2">{suggestions.map((prompt) => <button className="rounded-full border border-[#384561] bg-[#202a42] px-3 py-1.5 text-[10px] font-semibold text-[#c4cfff] hover:border-[#857cdb] disabled:opacity-50" disabled={busy} key={prompt} onClick={() => void askQuestion(prompt)} type="button">{prompt}</button>)}</div>
           </div>}
         {errorText && <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">{errorText}</p>}
@@ -315,6 +462,8 @@ export function AIQuestionPanel({
           {history.map((turn, index) => <ChatTurnView key={"history-" + index} pending={false} turn={turn} />)}
           {activeTurn && <ChatTurnView pending={busy} turn={activeTurn} />}
         </div>
+        {calendarChoices.length > 0 && <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4"><p className="text-sm font-bold text-white">Choose a calendar</p><div className="mt-3 flex flex-wrap gap-2">{calendarChoices.map((choice) => <button className="rounded-lg border border-[#665aa5] px-3 py-2 text-xs font-semibold text-[#e1dbff] disabled:opacity-50" disabled={busy} key={choice.id} onClick={() => { setBusy(true); void prepareCalendarAction(schedulingRequest, choice.id).catch((cause: unknown) => setErrorText(cause instanceof Error ? cause.message : "The event could not be planned.")).finally(() => setBusy(false)); }} type="button">{choice.name}</button>)}</div></div>}
+        {calendarPlan && <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4"><h3 className="text-sm font-bold text-white">{calendarPlan.status === "succeeded" ? "Event created" : "Review calendar event"}</h3><p className="mt-2 text-sm font-semibold text-[#e9e5ff]">{calendarPlan.input.summary}</p><p className="mt-1 text-xs text-[#c1bce1]">{calendarPlan.calendarName} · {new Date(calendarPlan.input.start_iso).toLocaleString()} – {new Date(calendarPlan.input.end_iso).toLocaleString()}</p>{calendarPlan.input.description && <p className="mt-2 whitespace-pre-wrap text-xs text-[#b8b4d7]">{calendarPlan.input.description}</p>}{calendarPlan.input.location && <p className="mt-1 text-xs text-[#b8b4d7]">Location: {calendarPlan.input.location}</p>}{calendarPlan.input.attendees.length > 0 && <p className="mt-1 text-xs text-[#b8b4d7]">Invitations: {calendarPlan.input.attendees.join(", ")}</p>}<p className="mt-1 text-xs text-[#b8b4d7]">{calendarPlan.input.create_meet ? "Google Meet requested" : "No Google Meet link requested"} · {calendarPlan.input.reminders_minutes.length ? `Reminders ${calendarPlan.input.reminders_minutes.join(", ")} minutes before` : "Calendar default reminder"}</p>{calendarPlan.rationale && <p className="mt-2 text-xs text-[#aaa6c6]">Plan rationale: {calendarPlan.rationale}</p>}{calendarPlan.busy.length > 0 && <p className="mt-3 rounded-lg border border-[#775d2e] bg-[#302716] px-3 py-2 text-xs text-[#f1dfaa]">This time overlaps {calendarPlan.busy.length} busy period{calendarPlan.busy.length === 1 ? "" : "s"} on the selected calendar. Review before confirming.</p>}{calendarPlan.status === "pending_confirmation" && <div className="mt-4 flex gap-2"><button className="rounded-lg bg-[#7868f9] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50" disabled={actionBusy} onClick={() => void confirmCalendarAction()} type="button">{actionBusy ? "Creating…" : "Confirm and create event"}</button><button className="rounded-lg border border-[#544b8b] px-4 py-2.5 text-xs text-[#d9d1ff]" onClick={() => setCalendarPlan(null)} type="button">Cancel</button></div>}{calendarPlan.status === "executing" || calendarPlan.status === "reconciliation_required" ? <button className="mt-4 rounded-lg border border-[#665aa5] px-4 py-2.5 text-xs font-bold text-[#e1dbff] disabled:opacity-50" disabled={actionBusy} onClick={() => void reconcileCalendarAction()} type="button">{actionBusy ? "Checking…" : "Check outcome"}</button> : null}{calendarPlan.status === "succeeded" && <div className="mt-3 flex flex-wrap gap-3">{calendarPlan.eventUrl && <a className="text-xs font-bold text-[#c6bfff] underline" href={calendarPlan.eventUrl} rel="noreferrer" target="_blank">Open Google Calendar event</a>}{calendarPlan.meetUrl && <a className="text-xs font-bold text-[#c6bfff] underline" href={calendarPlan.meetUrl} rel="noreferrer" target="_blank">Open Google Meet</a>}{calendarPlan.meetLinkPending && <p className="text-xs text-[#e6dba5]">The event is confirmed; Google Meet is still generating its link.</p>}</div>}</div>}
       </div>
     </section>
   );
