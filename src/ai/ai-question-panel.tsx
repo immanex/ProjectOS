@@ -89,6 +89,8 @@ function functionError(status: number, body?: unknown) {
   if (status === 503 && code === "AI_NOT_CONFIGURED") return "The AI provider is not configured for this environment.";
   if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Authorized Knowledge could not be retrieved. No answer was generated.";
   if (code === "CALENDAR_CONTEXT_UNAVAILABLE") return "Authorized Google Calendar events could not be retrieved completely. No answer was generated.";
+  if (code === "NATIVE_TASK_REPORT_UNAVAILABLE") return "The complete native task count could not be checked. No task report was generated.";
+  if (code === "WORKSPACE_PROJECT_SCOPE_TOO_LARGE") return "This workspace has more projects than one answer can check safely. Open a project and ask there.";
   return "The assistant is temporarily unavailable. No complete answer was generated.";
 }
 

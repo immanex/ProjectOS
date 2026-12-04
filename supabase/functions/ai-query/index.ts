@@ -25,6 +25,65 @@ type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: s
 type ConversationTurn = { role: "user" | "assistant"; content: string };
 type WhatsAppMessageRow = { id: string; import_id: string; chat_title: string; sender: string; body: string; sent_at: string; relevance: number };
 type CalendarResourceRow = { id: string; connection_id: string; provider_resource_id: string; display_name: string; status: string };
+type NativeTaskReportRow = { id: string; project_id: string; title: string; status: string;
+  priority: string; deadline: string | null; assignee_id: string | null };
+
+function nativeTaskQuestion(question: string) {
+  return /\b(tasks?|to[- ]?dos?|action items?|priorit(?:y|ies|iz(?:e|ation))|focus|next steps?|project status|project progress)\b/iu.test(question);
+}
+
+async function loadNativeTaskReport(
+  client: SupabaseClient, workspaceId: string, projectId: string | null,
+  projectIds: string[], projectNames: Map<string, string>, question: string,
+  maxInputBytes: number,
+): Promise<AIContextRecord[]> {
+  if (!projectIds.length || !nativeTaskQuestion(question)) return [];
+  const asksTodo = /\b(?:not\s+(?:yet\s+)?started|unstarted|to[- ]?do)\b/iu.test(question);
+  const asksProgress = /\b(?:in\s+progress|underway)\b/iu.test(question);
+  const asksCompleted = /\b(?:completed|done|finished)\b/iu.test(question)
+    && !/\b(?:not\s+done|not\s+completed|unfinished)\b/iu.test(question);
+  const asksOpen = /\b(?:open|pending|unfinished|outstanding|remaining|incomplete|not\s+done|not\s+completed)\b/iu.test(question);
+  const priority = question.match(/\b(high|medium|low)\s*[- ]?priority\b|\bpriority\s+(?:is\s+)?(high|medium|low)\b/iu);
+  let query = client.from("tasks")
+    .select("id, project_id, title, status, priority, deadline, assignee_id", { count: "exact" })
+    .eq("workspace_id", workspaceId).in("project_id", projectIds).is("deleted_at", null)
+    .order("created_at", { ascending: false }).range(0, 199);
+  if (asksTodo) query = query.eq("status", "todo");
+  else if (asksProgress) query = query.eq("status", "in_progress");
+  else if (asksOpen && !asksCompleted) query = query.neq("status", "completed");
+  else if (asksCompleted) query = query.eq("status", "completed");
+  if (priority) query = query.eq("priority", (priority[1] || priority[2]).toLowerCase());
+  const { data, error, count } = await query;
+  if (error || count === null) throw new Error("NATIVE_TASK_REPORT_UNAVAILABLE");
+  const rows = (data ?? []) as NativeTaskReportRow[];
+  const assigneeIds = [...new Set(rows.map((row) => row.assignee_id).filter((id): id is string => Boolean(id)))];
+  const names = new Map<string, string>();
+  if (assigneeIds.length) {
+    const profiles = await client.from("profiles").select("id, display_name").in("id", assigneeIds);
+    if (!profiles.error) for (const profile of profiles.data ?? []) names.set(profile.id, profile.display_name);
+  }
+  const filter = asksTodo ? "not started" : asksProgress ? "in progress"
+    : asksOpen && !asksCompleted ? "unfinished" : asksCompleted ? "completed" : "all";
+  const limit = Math.min(10_000, Math.max(1_800, Math.floor(maxInputBytes * 0.45)));
+  const lines = [
+    `Exact matching task count visible to this user: ${count}.`,
+    `Filter: ${filter}${priority ? `; priority ${(priority[1] || priority[2]).toLowerCase()}` : ""}.`,
+  ];
+  let shown = 0;
+  for (const row of rows) {
+    const line = `${projectNames.get(row.project_id) ?? "Project"} · ${row.title} — Status: ${row.status}; Priority: ${row.priority}${row.deadline ? `; Due: ${row.deadline}` : ""}${row.assignee_id ? `; Assignee: ${names.get(row.assignee_id) ?? "name unavailable"}` : ""}`;
+    if (lines.join("\n").length + line.length + 200 > limit) break;
+    lines.push(line);
+    shown++;
+  }
+  lines.splice(2, 0, shown === count
+    ? "This is the complete matching native task list."
+    : `The following list is partial (${shown} of ${count}); do not present it as all tasks.`);
+  return [{ id: projectId ?? workspaceId, type: "knowledge",
+    title: `${projectId ? projectNames.get(projectId) ?? "Project" : "Workspace"} · native task report`,
+    excerpt: lines.join("\n"), created_at: new Date().toISOString(),
+    locator: "authorized native task records", retrieval_score: 1_500 }];
+}
 
 function calendarQuestion(question: string) {
   return /\b(calendar|meeting|schedule|appointment|availability|free.?busy|upcoming|tomorrow|next week|this week)\b/iu.test(question);
@@ -471,16 +530,26 @@ Deno.serve(async (request) => {
   if (projectId) {
     projectIds = [projectId];
   } else {
-    const projectsResult = await client.from("projects").select("id, name")
+    const projectsResult = await client.from("projects").select("id, name", { count: "exact" })
       .eq("workspace_id", workspaceId).eq("status", "active")
       .order("created_at", { ascending: false }).limit(100);
-    if (projectsResult.error) return jsonResponse(request, { code: "WORKSPACE_CONTEXT_UNAVAILABLE" }, 500);
+    if (projectsResult.error || projectsResult.count === null) {
+      return jsonResponse(request, { code: "WORKSPACE_CONTEXT_UNAVAILABLE" }, 500);
+    }
+    if (projectsResult.count > 100) {
+      return jsonResponse(request, { code: "WORKSPACE_PROJECT_SCOPE_TOO_LARGE" }, 422);
+    }
     const projectRows = (projectsResult.data ?? []) as { id: string; name: string }[];
     projectIds = projectRows.map((row) => row.id);
     projectNameById = new Map(projectRows.map((row) => [row.id, row.name]));
   }
 
   const records: AIContextRecord[] = [];
+  try {
+    records.push(...await loadNativeTaskReport(
+      client, workspaceId, projectId, projectIds, projectNameById, question, provider.maxInputBytes,
+    ));
+  } catch { return jsonResponse(request, { code: "NATIVE_TASK_REPORT_UNAVAILABLE" }, 503); }
   if (projectIds.length > 0) {
     const [messagesResult, tasksResult, decisionsResult] = await Promise.all([
       client.from("messages").select("id, project_id, body, project_sequence, created_at")
