@@ -102,10 +102,16 @@ async function registerResources(context: NotionContext, resources: Record<strin
   }>;
 }
 
-async function discover(context: NotionContext, query: string, cursors?: { pages?: string; dataSources?: string }) {
+async function discover(
+  context: NotionContext,
+  query: string,
+  cursors?: { pages?: string | null; dataSources?: string | null },
+  compact = false,
+) {
+  const noResults: SearchPage = { results: [], has_more: false, next_cursor: null };
   const [pages, dataSources] = await Promise.all([
-    searchOne(context, "page", query, cursors?.pages),
-    searchOne(context, "data_source", query, cursors?.dataSources),
+    !cursors || typeof cursors.pages === "string" ? searchOne(context, "page", query, cursors?.pages) : noResults,
+    !cursors || typeof cursors.dataSources === "string" ? searchOne(context, "data_source", query, cursors?.dataSources) : noResults,
   ]);
   if (!Array.isArray(pages.results) || !Array.isArray(dataSources.results)) throw new Error("INVALID_SEARCH_RESPONSE");
 
@@ -119,20 +125,19 @@ async function discover(context: NotionContext, query: string, cursors?: { pages
     const parent = object(source.parent);
     const databaseId = providerId(parent ?? {}, "database_id");
     if (!databaseId) continue;
-    const database = await notionRequestWithContext<Record<string, unknown>>(
+    const sourceName = typeof source.name === "string" && source.name.trim() ? source.name.trim() : null;
+    const database = compact ? null : await notionRequestWithContext<Record<string, unknown>>(
       context,
       `databases/${encodeURIComponent(databaseId)}`,
     );
-    const databaseTitle = pageTitle(database as NotionItem, "Untitled database");
-    const sourceName = typeof source.name === "string" && source.name.trim()
-      ? source.name.trim()
-      : pageTitle(source, databaseTitle);
+    const databaseTitle = database ? pageTitle(database as NotionItem, "Untitled database") : sourceName || pageTitle(source, "Untitled database");
+    const resolvedSourceName = sourceName || pageTitle(source, databaseTitle);
     sourceItems.push({ item: source, databaseTitle, resource: {
       resource_kind: "notion_data_source",
       provider_resource_id: source.id,
       container_resource_id: databaseId,
-      display_name: `${databaseTitle} · ${sourceName}`.slice(0, 300),
-      canonical_url: safeNotionUrl(database.url),
+      display_name: `${databaseTitle} · ${resolvedSourceName}`.slice(0, 300),
+      canonical_url: safeNotionUrl(database?.url),
       schema_snapshot: { database_id: databaseId },
     } });
   }
@@ -140,7 +145,7 @@ async function discover(context: NotionContext, query: string, cursors?: { pages
   if (pageItems.length + sourceItems.length > 200) throw new Error("RESOURCE_PAGE_LIMIT_EXCEEDED");
   const catalog = await registerResources(context, [
     ...pageItems.map(({ resource }) => resource),
-    ...sourceItems.map(({ resource }) => resource),
+    ...(!compact ? sourceItems.map(({ resource }) => resource) : []),
   ]);
   const byKey = new Map(catalog.map((item) => [`${item.resource_kind}:${item.provider_resource_id}`, item]));
   const items = [
@@ -158,7 +163,7 @@ async function discover(context: NotionContext, query: string, cursors?: { pages
         lastIndexedAt: catalogItem.last_indexed_at,
       };
     }),
-    ...sourceItems.map(({ item, resource, databaseTitle }) => {
+    ...(!compact ? sourceItems.map(({ item, resource, databaseTitle }) => {
       const catalogItem = byKey.get(`notion_data_source:${String(resource.provider_resource_id)}`);
       return catalogItem && {
         id: catalogItem.id,
@@ -171,10 +176,14 @@ async function discover(context: NotionContext, query: string, cursors?: { pages
         indexStatus: catalogItem.index_status,
         lastIndexedAt: catalogItem.last_indexed_at,
       };
-    }),
+    }) : []),
   ].filter(Boolean);
   return {
     items,
+    ...(compact ? { dataSources: sourceItems.map(({ item, databaseTitle }) => ({
+      providerResourceId: item.id!,
+      title: databaseTitle,
+    })) } : {}),
     nextCursors: {
       pages: pages.has_more && typeof pages.next_cursor === "string" ? pages.next_cursor : null,
       dataSources: dataSources.has_more && typeof dataSources.next_cursor === "string" ? dataSources.next_cursor : null,
@@ -229,7 +238,8 @@ Deno.serve(async (request) => {
   }
   if (body.action === "search" && (body.query !== undefined
       && (typeof body.query !== "string" || body.query.length > 200)
-      || body.cursors !== undefined && !object(body.cursors))) {
+      || body.cursors !== undefined && !object(body.cursors)
+      || body.compact !== undefined && typeof body.compact !== "boolean")) {
     return jsonResponse(request, { error: "INVALID_REQUEST" }, 400);
   }
 
@@ -238,7 +248,12 @@ Deno.serve(async (request) => {
   try {
     const result = body.action === "browse"
       ? await browseDataSource(context, body.dataSourceId as string, typeof body.cursor === "string" ? body.cursor : null)
-      : await discover(context, typeof body.query === "string" ? body.query.trim() : "", object(body.cursors) as { pages?: string; dataSources?: string } | null ?? undefined);
+      : await discover(
+        context,
+        typeof body.query === "string" ? body.query.trim() : "",
+        object(body.cursors) as { pages?: string | null; dataSources?: string | null } | null ?? undefined,
+        body.compact === true,
+      );
     return jsonResponse(request, result);
   } catch (error) {
     const code = error instanceof Error ? error.message : "PROVIDER_UNAVAILABLE";

@@ -3,6 +3,7 @@ import { ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, Plug, Refresh
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getSupabaseClient } from "@/lib/supabase";
+import { discoverAllNotionPages, type BulkDiscoveryProgress, type NotionKnowledgeResource } from "@/lib/notion-bulk-discovery";
 import { useAuth } from "@/auth/auth-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
@@ -17,18 +18,19 @@ type Connection = {
   owner_user_id: string | null;
   connection_scope: "personal" | "shared";
 };
-type KnowledgeResource = {
+type KnowledgeResource = NotionKnowledgeResource;
+type KnowledgeResourceRecord = {
   id: string;
-  connectionId?: string;
-  providerResourceId: string;
-  kind: "page" | "data_source";
-  title: string;
-  databaseTitle?: string;
-  url: string | null;
-  parentDataSourceId?: string | null;
+  connection_id: string;
+  provider_resource_id: string;
+  container_resource_id: string | null;
+  display_name: string;
+  resource_kind: string;
   status: string;
-  indexStatus: string;
-  lastIndexedAt: string | null;
+  index_status: string;
+  last_indexed_at: string | null;
+  safe_index_error_code: string | null;
+  canonical_url: string | null;
 };
 type KnowledgeGrant = { resource_id: string; audience: "workspace" | "project"; project_id: string | null; created_at: string };
 type KnowledgeContainer = { connection_id: string; provider_resource_id: string; container_resource_id: string | null; display_name: string };
@@ -54,6 +56,21 @@ type ConflictTask = {
   priority: string;
   deadline: string | null;
   remote_conflict_snapshot: { title?: string; description?: string | null; status?: string; priority?: string; deadline?: string | null } | null;
+};
+type BulkKnowledgeProgress = {
+  phase: "discovering" | "authorizing" | "indexing" | "complete" | "error";
+  discovered: number;
+  databases: number;
+  processed: number;
+  total: number;
+  ready: number;
+  pending: number;
+  failed: number;
+  skipped: number;
+  failedDatabases: string[];
+  truncated: boolean;
+  currentTitle?: string;
+  message?: string;
 };
 type CreateReviewItem = { operationId: string; title: string };
 type FieldName = "title" | "description" | "status" | "priority" | "deadline" | "sync_marker";
@@ -162,6 +179,10 @@ export default function IntegrationsPage() {
   const [selectedKnowledgeResource, setSelectedKnowledgeResource] = useState<KnowledgeResource | null>(null);
   const [knowledgeAudience, setKnowledgeAudience] = useState<"" | "private" | "workspace" | "project">("");
   const [knowledgeProjectId, setKnowledgeProjectId] = useState("");
+  const [bulkKnowledgeAudience, setBulkKnowledgeAudience] = useState<"" | "private" | "workspace" | "project">("");
+  const [bulkKnowledgeProjectId, setBulkKnowledgeProjectId] = useState("");
+  const [bulkKnowledgeProgress, setBulkKnowledgeProgress] = useState<BulkKnowledgeProgress | null>(null);
+  const [bulkKnowledgeRunning, setBulkKnowledgeRunning] = useState(false);
   const selectedKnowledgeResourceId = selectedKnowledgeResource?.id;
 
   useEffect(() => {
@@ -231,6 +252,9 @@ export default function IntegrationsPage() {
   const activeKnowledgeConnectionId = knowledgeConnections.some((item) => item.id === knowledgeConnectionId)
     ? knowledgeConnectionId
     : knowledgeConnections[0]?.id ?? "";
+  const activeKnowledgeConnection = knowledgeConnections.find((item) => item.id === activeKnowledgeConnectionId);
+  const effectiveBulkKnowledgeAudience = bulkKnowledgeAudience
+    || (activeKnowledgeConnection?.connection_scope === "personal" ? "private" : "");
   const sourcesQuery = useQuery({
     queryKey: ["notion-data-sources", workspaceId, effectiveProjectId, selectedConnectionId],
     enabled: Boolean(canManage && workspaceId && effectiveProjectId && selectedConnectionId),
@@ -247,14 +271,20 @@ export default function IntegrationsPage() {
     queryKey: ["knowledge-resources", workspaceId],
     enabled: Boolean(workspaceId && role),
     queryFn: async () => {
-      const { data, error } = await getSupabaseClient().from("integration_resources")
-        .select("id, connection_id, provider_resource_id, container_resource_id, display_name, resource_kind, status, index_status, last_indexed_at, safe_index_error_code, canonical_url")
-        .eq("workspace_id", workspaceId!)
-        .eq("resource_kind", "notion_page")
-        .order("updated_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return data;
+      const client = getSupabaseClient();
+      const resources: KnowledgeResourceRecord[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await client.from("integration_resources")
+          .select("id, connection_id, provider_resource_id, container_resource_id, display_name, resource_kind, status, index_status, last_indexed_at, safe_index_error_code, canonical_url")
+          .eq("workspace_id", workspaceId!)
+          .eq("resource_kind", "notion_page")
+          .order("updated_at", { ascending: false })
+          .range(offset, offset + 499);
+        if (error) throw error;
+        resources.push(...(data ?? []) as KnowledgeResourceRecord[]);
+        if (!data || data.length < 500) break;
+      }
+      return resources;
     },
   });
 
@@ -262,14 +292,20 @@ export default function IntegrationsPage() {
     queryKey: ["knowledge-containers", workspaceId],
     enabled: Boolean(workspaceId && role),
     queryFn: async () => {
-      const { data, error } = await getSupabaseClient().from("integration_resources")
-        .select("connection_id, provider_resource_id, container_resource_id, display_name")
-        .eq("workspace_id", workspaceId!)
-        .eq("resource_kind", "notion_data_source")
-        .order("updated_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return data as KnowledgeContainer[];
+      const client = getSupabaseClient();
+      const resources: KnowledgeContainer[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await client.from("integration_resources")
+          .select("connection_id, provider_resource_id, container_resource_id, display_name")
+          .eq("workspace_id", workspaceId!)
+          .eq("resource_kind", "notion_data_source")
+          .order("updated_at", { ascending: false })
+          .range(offset, offset + 499);
+        if (error) throw error;
+        resources.push(...(data ?? []) as KnowledgeContainer[]);
+        if (!data || data.length < 500) break;
+      }
+      return resources;
     },
   });
 
@@ -278,11 +314,16 @@ export default function IntegrationsPage() {
     queryKey: ["knowledge-resource-grants", managedResourceIds.join(",")],
     enabled: managedResourceIds.length > 0,
     queryFn: async () => {
-      const { data, error } = await getSupabaseClient().from("integration_resource_grants")
-        .select("resource_id, audience, project_id, created_at")
-        .in("resource_id", managedResourceIds);
-      if (error) throw error;
-      return data as KnowledgeGrant[];
+      const client = getSupabaseClient();
+      const grants: KnowledgeGrant[] = [];
+      for (let offset = 0; offset < managedResourceIds.length; offset += 100) {
+        const { data, error } = await client.from("integration_resource_grants")
+          .select("resource_id, audience, project_id, created_at")
+          .in("resource_id", managedResourceIds.slice(offset, offset + 100));
+        if (error) throw error;
+        grants.push(...(data ?? []) as KnowledgeGrant[]);
+      }
+      return grants;
     },
   });
   const selectedResourceGrants = selectedKnowledgeResource
@@ -415,6 +456,111 @@ export default function IntegrationsPage() {
       ]);
     },
   });
+
+  async function setUpAllNotionKnowledge() {
+    const connectionId = activeKnowledgeConnectionId;
+    const connection = knowledgeConnections.find((item) => item.id === connectionId);
+    const audience = effectiveBulkKnowledgeAudience;
+    if (!workspaceId || !connection || !audience || audience === "project" && !bulkKnowledgeProjectId) return;
+    if (audience === "private" && connection.connection_scope !== "personal") return;
+
+    let progress: BulkKnowledgeProgress = {
+      phase: "discovering", discovered: 0, databases: 0, processed: 0, total: 0,
+      ready: 0, pending: 0, failed: 0, skipped: 0, failedDatabases: [], truncated: false,
+    };
+    const updateProgress = (updates: Partial<BulkKnowledgeProgress>) => {
+      progress = { ...progress, ...updates };
+      setBulkKnowledgeProgress(progress);
+    };
+    setBulkKnowledgeRunning(true);
+    setNotice("");
+    setBulkKnowledgeProgress(progress);
+
+    try {
+      const client = getSupabaseClient();
+      const discovered = await discoverAllNotionPages({
+        workspaceId,
+        connectionId,
+        invoke: (body) => client.functions.invoke("notion-knowledge-resources", { body }),
+        onProgress: (state: BulkDiscoveryProgress) => updateProgress({
+          phase: "discovering", discovered: state.pageCount, databases: state.databaseCount,
+        }),
+      });
+      const availablePages = discovered.pages.filter((page) => page.status === "available");
+      const blockedByGrant = new Set<string>();
+      let grantRequestFailed = false;
+      updateProgress({
+        phase: "authorizing", discovered: discovered.pages.length, databases: discovered.databases,
+        total: availablePages.length, failedDatabases: discovered.failedDatabases, truncated: discovered.truncated,
+        skipped: discovered.pages.length - availablePages.length,
+      });
+
+      if (audience === "workspace" || audience === "project") {
+        for (let offset = 0; offset < availablePages.length; offset += 200) {
+          const batch = availablePages.slice(offset, offset + 200);
+          const { error } = await client.rpc("grant_integration_resources_access", {
+            p_connection_id: connectionId,
+            p_resource_ids: batch.map((page) => page.id),
+            p_audience: audience,
+            p_project_id: audience === "project" ? bulkKnowledgeProjectId : null,
+          });
+          if (error) {
+            grantRequestFailed = true;
+            for (const page of batch) blockedByGrant.add(page.id);
+          }
+        }
+      }
+
+      const processablePages = availablePages.filter((page) => !blockedByGrant.has(page.id));
+      updateProgress({
+        phase: "indexing", failed: blockedByGrant.size, processed: blockedByGrant.size,
+        total: availablePages.length,
+      });
+
+      for (const page of processablePages) {
+        updateProgress({ currentTitle: page.title });
+        if (page.indexStatus === "indexed") {
+          updateProgress({ processed: progress.processed + 1, ready: progress.ready + 1 });
+          continue;
+        }
+        if (page.indexStatus === "indexing" || page.indexStatus === "queued") {
+          updateProgress({ processed: progress.processed + 1, pending: progress.pending + 1 });
+          continue;
+        }
+
+        const { data, error } = await client.functions.invoke("notion-knowledge-ingest", {
+          body: { workspaceId, resourceId: page.id },
+        });
+        const result = data && typeof data === "object" ? data as { status?: string; error?: string } : null;
+        if (error || result?.error) {
+          updateProgress({ processed: progress.processed + 1, failed: progress.failed + 1 });
+          continue;
+        }
+        updateProgress({
+          processed: progress.processed + 1,
+          ready: progress.ready + (result?.status === "indexed" ? 1 : 0),
+          pending: progress.pending + (result?.status === "indexed" ? 0 : 1),
+        });
+      }
+
+      const completed = progress.processed >= progress.total;
+      updateProgress({
+        phase: completed ? "complete" : "error",
+        ...(grantRequestFailed ? { message: "Some page access grants failed. Check that you can share this connection's pages and that migration 20261204000400 is applied." } : {}),
+      });
+      const suffix = discovered.truncated ? " The 10,000-page safety limit was reached; remaining pages were not included in this run." : " Run setup again after adding or sharing new Notion pages.";
+      setNotice(`Notion setup finished: ${progress.ready} ready for AI, ${progress.pending} already indexing, ${progress.failed} failed, ${progress.skipped} unavailable.${suffix}`);
+    } catch {
+      updateProgress({ phase: "error", message: "Discovery stopped before indexing. Check the Notion connection and retry." });
+    } finally {
+      setBulkKnowledgeRunning(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-containers", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resource-grants"] }),
+      ]);
+    }
+  }
 
   const revokeKnowledgeAccessMutation = useMutation({
     mutationFn: async ({ resourceId, projectId, audience }: {
@@ -704,8 +850,32 @@ export default function IntegrationsPage() {
         <header className="border-b border-[#27344a] px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-[#183c37] text-[#8bd8c7]"><BookOpen size={17} /></span><div><h2 className="text-sm font-bold text-[#eff4ff]">Make Notion pages searchable by AI</h2><p className="mt-1 text-xs text-[#8190a9]">Find a page → choose its audience → save and index it. Connecting Notion alone does not make its pages searchable.</p></div></div></header>
         <div className="space-y-5 p-5">
           {knowledgeConnections.length > 0 ? <>
-            <label className="block max-w-xl text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Knowledge Notion connection" className={selectClass} value={activeKnowledgeConnectionId} onChange={(event) => { setKnowledgeConnectionId(event.target.value); setKnowledgeItems([]); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); }}><option value="">Choose a connection</option>{knowledgeConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"} · {connection.connection_scope}</option>)}</select></label>
-            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); setKnowledgeItems([]); setSearchCursors({}); searchKnowledgeMutation.mutate({ query: knowledgeSearch.trim() }); }}><label className="sr-only" htmlFor="knowledge-search">Find Notion pages and databases by name</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id="knowledge-search" maxLength={200} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Find a Notion page or database by name" value={knowledgeSearch} /><button className={buttonClass} disabled={!activeKnowledgeConnectionId || searchKnowledgeMutation.isPending} type="submit">{searchKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{searchKnowledgeMutation.isPending ? "Searching…" : "Find resources"}</button></form>
+            <label className="block max-w-xl text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Knowledge Notion connection" className={selectClass} disabled={bulkKnowledgeRunning} value={activeKnowledgeConnectionId} onChange={(event) => { const nextConnection = knowledgeConnections.find((item) => item.id === event.target.value); setKnowledgeConnectionId(event.target.value); setBulkKnowledgeAudience(nextConnection?.connection_scope === "personal" ? "private" : ""); setBulkKnowledgeProjectId(""); setBulkKnowledgeProgress(null); setKnowledgeItems([]); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); }}><option value="">Choose a connection</option>{knowledgeConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"} · {connection.connection_scope}</option>)}</select></label>
+            <div className="rounded-xl border border-[#35445c] bg-[#0f1726] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-2xl">
+                  <h3 className="text-sm font-bold text-white">Set up all accessible Notion pages</h3>
+                  <p className="mt-1 text-xs leading-5 text-[#9aaac5]">ProjectOS will find every page this connection can read, including pages in databases, then index readable page content and blocks. This is read-only: it does not enable task sync or changes in Notion. Keep this page open while setup runs.</p>
+                </div>
+                <button className={buttonClass} disabled={bulkKnowledgeRunning || !activeKnowledgeConnectionId || !effectiveBulkKnowledgeAudience || effectiveBulkKnowledgeAudience === "project" && !bulkKnowledgeProjectId} onClick={() => void setUpAllNotionKnowledge()} type="button"><BookOpen size={15} />{bulkKnowledgeRunning ? "Setting up pages…" : "Set up all pages for AI"}</button>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-semibold text-[#b7c5d8]">Who can ask about these pages?<select aria-label="Bulk knowledge audience" className={selectClass} disabled={bulkKnowledgeRunning} value={effectiveBulkKnowledgeAudience} onChange={(event) => setBulkKnowledgeAudience(event.target.value as typeof bulkKnowledgeAudience)}><option value="">Choose an audience</option>{activeKnowledgeConnection?.connection_scope === "personal" && <option value="private">Only me</option>}<option value="workspace">Everyone in {workspace?.name ?? "this workspace"}</option><option value="project">A project</option></select></label>
+                {effectiveBulkKnowledgeAudience === "project" && <label className="text-xs font-semibold text-[#b7c5d8]">Project<select aria-label="Bulk knowledge project" className={selectClass} disabled={bulkKnowledgeRunning} value={bulkKnowledgeProjectId} onChange={(event) => setBulkKnowledgeProjectId(event.target.value)}><option value="">Choose a project</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>}
+              </div>
+              <p className="mt-3 text-[11px] leading-5 text-[#8190a9]">This applies to pages shared with the selected Notion connection. Existing audience grants are preserved. Pages added or shared later need another setup run; this is not a Notion-wide write permission.</p>
+              {effectiveBulkKnowledgeAudience === "private" && <p className="mt-2 text-xs text-[#e6dba5]">“Only me” keeps newly set-up pages private. Any workspace or project shares already granted stay in place until you revoke them below.</p>}
+              {(effectiveBulkKnowledgeAudience === "workspace" || effectiveBulkKnowledgeAudience === "project") && <p className="mt-2 text-xs text-[#e6dba5]">{effectiveBulkKnowledgeAudience === "workspace" ? "All current workspace members" : "Members of the selected project"} will be able to ask about each page. You can still revoke access page by page below.</p>}
+              {bulkKnowledgeProgress && <div aria-live="polite" className="mt-4 rounded-lg border border-[#2b3950] bg-[#121a29] p-3" role="status">
+                <p className="text-xs font-semibold text-[#dce4f5]">{bulkKnowledgeProgress.phase === "discovering" ? "Finding accessible pages…" : bulkKnowledgeProgress.phase === "authorizing" ? "Applying page access…" : bulkKnowledgeProgress.phase === "indexing" ? `Indexing pages: ${bulkKnowledgeProgress.processed} of ${bulkKnowledgeProgress.total}` : bulkKnowledgeProgress.phase === "complete" ? "Bulk setup complete" : "Bulk setup needs attention"}</p>
+                <p className="mt-1 text-xs text-[#9aaac5]">{bulkKnowledgeProgress.discovered} pages found across {bulkKnowledgeProgress.databases} databases · {bulkKnowledgeProgress.ready} ready · {bulkKnowledgeProgress.pending} already indexing · {bulkKnowledgeProgress.failed} failed</p>
+                {bulkKnowledgeProgress.currentTitle && bulkKnowledgeProgress.phase === "indexing" && <p className="mt-1 truncate text-xs text-[#8190a9]">Current page: {bulkKnowledgeProgress.currentTitle}</p>}
+                {bulkKnowledgeProgress.message && <p className="mt-2 text-xs text-[#ffb9c6]">{bulkKnowledgeProgress.message}</p>}
+                {bulkKnowledgeProgress.failedDatabases.length > 0 && <p className="mt-2 text-xs text-[#e6dba5]">Could not list every row in: {bulkKnowledgeProgress.failedDatabases.slice(0, 5).join(", ")}{bulkKnowledgeProgress.failedDatabases.length > 5 ? ` and ${bulkKnowledgeProgress.failedDatabases.length - 5} more` : ""}.</p>}
+                {bulkKnowledgeProgress.truncated && <p className="mt-2 text-xs text-[#e6dba5]">The 10,000-page safety limit was reached. Remaining pages were not included in this run.</p>}
+              </div>}
+            </div>
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); setKnowledgeItems([]); setSearchCursors({}); searchKnowledgeMutation.mutate({ query: knowledgeSearch.trim() }); }}><label className="sr-only" htmlFor="knowledge-search">Find Notion pages and databases by name</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94] disabled:opacity-60" disabled={bulkKnowledgeRunning} id="knowledge-search" maxLength={200} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Find a Notion page or database by name" value={knowledgeSearch} /><button className={buttonClass} disabled={bulkKnowledgeRunning || !activeKnowledgeConnectionId || searchKnowledgeMutation.isPending} type="submit">{searchKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{searchKnowledgeMutation.isPending ? "Searching…" : "Find resources"}</button></form>
             <p className="text-xs leading-5 text-[#8190a9]">This finds page and database names. After indexing, use <button className="font-semibold text-[#c1b7ff] underline" onClick={() => navigate("/knowledge")} type="button">Knowledge</button> to search page text, or <button className="font-semibold text-[#c1b7ff] underline" onClick={() => navigate("/assistant")} type="button">AI Assistant</button> to ask a question.</p>
             {searchedKnowledge !== "" && <p className="text-xs text-[#8190a9]">Showing Notion name matches for “{searchedKnowledge}”. Notion search returns matches, not a full workspace inventory.</p>}
             {(searchKnowledgeMutation.isError || browseKnowledgeMutation.isError) && <p className="text-sm text-[#ffb9c6]" role="alert">Resource discovery failed. Confirm the page or database is shared with this connection and retry.</p>}
