@@ -6,6 +6,7 @@ import { getSupabaseClient } from "@/lib/supabase";
 import { discoverAllNotionPages, discoverNotionDatabasePages, type BulkDiscoveryProgress, type NotionKnowledgeResource } from "@/lib/notion-bulk-discovery";
 import { useAuth } from "@/auth/auth-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
+import { WhatsAppImportPanel } from "./whatsapp-import-panel";
 
 type Connection = {
   id: string;
@@ -950,6 +951,8 @@ export default function IntegrationsPage() {
           ))}
         </div>
       </section>
+
+      <WhatsAppImportPanel />
 
       <section className={`${panelClass} mb-6`} id="knowledge-setup">
         <header className="border-b border-[#27344a] px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-[#183c37] text-[#8bd8c7]"><BookOpen size={17} /></span><div><h2 className="text-sm font-bold text-[#eff4ff]">Make Notion pages searchable by AI</h2><p className="mt-1 text-xs text-[#8190a9]">Find a page → choose its audience → save and index it. Connecting Notion alone does not make its pages searchable.</p></div></div></header>

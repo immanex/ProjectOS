@@ -22,6 +22,7 @@ type KnowledgeChunkRow = { id: string; document_id: string; content: string; cre
 type RankedKnowledgeChunk = KnowledgeChunkRow & { retrieval_score: number };
 type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: string | null; locator: string | null };
 type ConversationTurn = { role: "user" | "assistant"; content: string };
+type WhatsAppMessageRow = { id: string; import_id: string; chat_title: string; sender: string; body: string; sent_at: string; relevance: number };
 
 class StructuredKnowledgeError extends Error {
   constructor(readonly code: string, readonly status: number, readonly databaseName?: string) {
@@ -427,6 +428,22 @@ Deno.serve(async (request) => {
       })),
     );
   }
+  const chatResult = await client.rpc("search_whatsapp_messages", {
+    p_workspace_id: workspaceId,
+    p_project_id: projectId,
+    p_query: question,
+    p_limit: 20,
+  });
+  if (chatResult.error) return jsonResponse(request, { code: "KNOWLEDGE_CONTEXT_UNAVAILABLE" }, 500);
+  records.push(...((chatResult.data ?? []) as WhatsAppMessageRow[]).map((row) => ({
+    id: row.id,
+    type: "knowledge" as const,
+    title: `WhatsApp export · ${row.chat_title}`,
+    excerpt: `${row.sender} · ${new Date(row.sent_at).toISOString()}\n${row.body.slice(0, 1_800)}`,
+    created_at: row.sent_at,
+    locator: "imported chat message",
+    retrieval_score: row.relevance,
+  })));
   try {
     const structuredRecords = await loadStructuredKnowledgeRecords(
       client, workspaceId, projectId, question, conversation, provider.maxInputBytes,
