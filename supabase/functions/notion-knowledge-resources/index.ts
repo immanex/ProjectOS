@@ -1,6 +1,7 @@
 import { getCorsHeaders, isUuid, jsonResponse, optionsResponse, readJsonBody } from "../_shared/ai.ts";
 import { getNotionContext, notionPostWithContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
 import type { NotionContext } from "../_shared/notion-auth.ts";
+import { assertCompleteNotionListPage } from "../_shared/notion.ts";
 
 type NotionItem = Record<string, unknown> & { id?: string; object?: string; parent?: Record<string, unknown> };
 type SearchPage = { results?: NotionItem[]; has_more?: boolean; next_cursor?: string | null };
@@ -114,6 +115,8 @@ async function discover(
     !cursors || typeof cursors.dataSources === "string" ? searchOne(context, "data_source", query, cursors?.dataSources) : noResults,
   ]);
   if (!Array.isArray(pages.results) || !Array.isArray(dataSources.results)) throw new Error("INVALID_SEARCH_RESPONSE");
+  assertCompleteNotionListPage(pages);
+  assertCompleteNotionListPage(dataSources);
 
   const pageItems = pages.results.flatMap((item) => {
     const resource = pageResource(item);
@@ -198,6 +201,7 @@ async function browseDataSource(context: NotionContext, dataSourceId: string, cu
     { page_size: 50, ...(cursor ? { start_cursor: cursor } : {}) },
   );
   if (!Array.isArray(page.results)) throw new Error("INVALID_QUERY_RESPONSE");
+  assertCompleteNotionListPage(page);
   const pageItems = page.results.flatMap((item) => {
     const resource = pageResource({ ...item, parent: item.parent ?? { type: "data_source_id", data_source_id: dataSourceId } });
     return resource ? [{ item, resource }] : [];

@@ -36,6 +36,10 @@ function functionError(status: number, body?: unknown) {
   if (status === 429) return "This workspace has reached its AI request limit. Try again later.";
   if (status === 403 && code === "AI_DISABLED") return "The assistant is disabled for this workspace.";
   if (status === 403) return "You no longer have access to this workspace or project.";
+  if (code === "STRUCTURED_INDEX_INCOMPLETE") return "Some authorized Notion database rows need reindexing before I can give a complete report. Open Integrations and run Set up database for AI again.";
+  if (code === "STRUCTURED_INDEX_CHANGED") return "The Notion index changed while I was checking it. Please ask again.";
+  if (code === "DATABASE_SELECTION_REQUIRED") return "Please name the Notion database you want me to report on, or ask inside a project with one relevant database.";
+  if (code === "STRUCTURED_QUERY_UNAVAILABLE") return "Complete database reporting is unavailable. No exact count or complete list was generated.";
   if (status === 409) return "Archived projects are read-only. Restore the project before asking a question.";
   if (status === 503 && code === "AI_NOT_CONFIGURED") return "The AI provider is not configured for this environment.";
   if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Authorized Knowledge could not be retrieved. No answer was generated.";

@@ -11,6 +11,13 @@ export type NotionKnowledgeSegment = {
   text: string;
 };
 
+export type NotionStructuredProperty = {
+  id: string;
+  name: string;
+  type: string;
+  value: string;
+};
+
 export type BlockPage = {
   results?: NotionKnowledgeBlock[];
   has_more?: boolean;
@@ -60,6 +67,9 @@ function typedPropertyText(value: unknown, hint = ""): string {
       return typeof child?.name === "string" ? child.name : "";
     }).filter(Boolean).join(", ");
   }
+  if (hint === "relation" && Array.isArray(value)) {
+    return `${value.length} linked page${value.length === 1 ? "" : "s"}`;
+  }
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   const item = asObject(value);
@@ -67,24 +77,97 @@ function typedPropertyText(value: unknown, hint = ""): string {
   const type = typeof item.type === "string" ? item.type : "";
   const typedValue = item[type];
   if (type === "array" && Array.isArray(typedValue)) {
-    return typedValue.map(typedPropertyText).filter(Boolean).join(", ");
+    return typedValue.map((entry) => typedPropertyText(entry)).filter(Boolean).join(", ");
   }
   return typedPropertyText(typedValue, type);
 }
 
-export function notionPagePropertySegments(pageId: string, properties: Record<string, unknown>): NotionKnowledgeSegment[] {
-  return Object.entries(properties).slice(0, 100).flatMap(([rawName, rawProperty], index) => {
+/** Keep stable property identities for exact, permission-filtered database queries. */
+export function notionPageStructuredProperties(pageId: string, properties: Record<string, unknown>): NotionStructuredProperty[] {
+  const entries = Object.entries(properties);
+  if (entries.length > 100) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+  return entries.flatMap(([rawName, rawProperty], index) => {
     const name = rawName.replace(/\s+/gu, " ").trim().slice(0, 120);
     const property = asObject(rawProperty);
     const type = typeof property?.type === "string" ? property.type : "";
-    if (!name || type === "title") return [];
-    const text = typedPropertyText(property?.[type], type).replace(/\s+/gu, " ").trim().slice(0, 1_200);
+    if (!name || !type || type === "title") return [];
+    const text = typedPropertyText(property?.[type], type).replace(/\s+/gu, " ").trim();
     if (!text) return [];
-    const propertyId = typeof property?.id === "string" && property.id.length <= 300
+    if (text.length > 10_000) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+    const propertyId = typeof property?.id === "string" && property.id.length > 0 && property.id.length <= 300
       ? property.id
       : `${pageId}:property:${index}`;
-    return [{ blockId: propertyId, blockType: `property: ${name}`, text: `${name}: ${text}` }];
+    return [{ id: propertyId, name, type: type.slice(0, 80), value: text }];
   });
+}
+
+type NotionPropertyListPage = {
+  object?: unknown;
+  results?: unknown;
+  has_more?: unknown;
+  next_cursor?: unknown;
+};
+
+export async function completeNotionPageProperties(
+  properties: Record<string, unknown>,
+  fetchPropertyPage: (propertyId: string, cursor: string | null) => Promise<NotionPropertyListPage>,
+  maxPages = 20,
+) {
+  const completed = { ...properties };
+  let pageCount = 0;
+  for (const [name, raw] of Object.entries(properties)) {
+    const property = asObject(raw);
+    const type = typeof property?.type === "string" ? property.type : "";
+    const propertyId = typeof property?.id === "string" ? property.id : "";
+    const value = property?.[type];
+    const mentionCount = Array.isArray(value)
+      ? value.filter((part) => asObject(part)?.type === "mention").length : 0;
+    const needsFullValue = type === "relation" && property?.has_more === true
+      || type === "people" && Array.isArray(value) && value.length >= 25
+      || (type === "title" || type === "rich_text") && mentionCount >= 25
+      || type === "rollup" && asObject(value)?.type === "incomplete";
+    if (!needsFullValue) continue;
+    if (!propertyId) throw new NotionKnowledgeLimitError("INVALID_BLOCK_RESPONSE");
+    if (type === "rollup") throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+
+    const items: unknown[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      pageCount++;
+      if (pageCount > maxPages) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+      const page = await fetchPropertyPage(propertyId, cursor);
+      if (page.object !== "list" || !Array.isArray(page.results) || typeof page.has_more !== "boolean") {
+        throw new NotionKnowledgeLimitError("INVALID_BLOCK_RESPONSE");
+      }
+      for (const rawItem of page.results) {
+        const item = asObject(rawItem);
+        if (item?.type !== type) throw new NotionKnowledgeLimitError("INVALID_BLOCK_RESPONSE");
+        items.push(item[type]);
+        if (items.length > 2_000) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+      }
+      if (page.has_more) {
+        if (typeof page.next_cursor !== "string" || !page.next_cursor
+            || seenCursors.has(page.next_cursor)) {
+          throw new NotionKnowledgeLimitError("PAGINATION_INCOMPLETE");
+        }
+        cursor = page.next_cursor;
+        seenCursors.add(cursor);
+      } else {
+        cursor = null;
+      }
+    } while (cursor);
+    completed[name] = { ...property, [type]: items };
+  }
+  return completed;
+}
+
+export function notionPagePropertySegments(pageId: string, properties: Record<string, unknown>): NotionKnowledgeSegment[] {
+  return notionPageStructuredProperties(pageId, properties).map((property) => ({
+    blockId: property.id,
+    blockType: `property: ${property.name}`,
+    text: `${property.name}: ${property.value}`,
+  }));
 }
 
 export function addDocumentTitleToKnowledgeChunks(title: string, chunks: KnowledgeChunkInput[]): KnowledgeChunkInput[] {

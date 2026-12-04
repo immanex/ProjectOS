@@ -3,7 +3,9 @@ import {
   addDocumentTitleToKnowledgeChunks,
   chunkNotionKnowledge,
   collectNotionKnowledgeSegments,
+  completeNotionPageProperties,
   notionPagePropertySegments,
+  notionPageStructuredProperties,
   NotionKnowledgeLimitError,
 } from "./notion-knowledge.ts";
 
@@ -63,6 +65,49 @@ describe("Notion knowledge traversal", () => {
       "Tags: Planning, Review",
     ]);
     expect(segments.map((segment) => segment.blockId)).toEqual(["project-id", "status-id", "due-id", "complete-id", "tags-id"]);
+  });
+
+  it("retains typed field identities for exact database filters and citations", () => {
+    const fields = notionPageStructuredProperties("page-1", {
+      Name: { id: "title-id", type: "title", title: [{ plain_text: "Design homepage" }] },
+      Status: { id: "status-id", type: "status", status: { name: "Not started" } },
+      Priority: { id: "priority-id", type: "select", select: { name: "High" } },
+      Assignee: { id: "people-id", type: "people", people: [{ name: "Ada Lovelace" }] },
+      "Due Date": { id: "date-id", type: "date", date: { start: "2026-12-08" } },
+    });
+
+    expect(fields).toEqual([
+      { id: "status-id", name: "Status", type: "status", value: "Not started" },
+      { id: "priority-id", name: "Priority", type: "select", value: "High" },
+      { id: "people-id", name: "Assignee", type: "people", value: "Ada Lovelace" },
+      { id: "date-id", name: "Due Date", type: "date", value: "2026-12-08" },
+    ]);
+  });
+
+  it("reads all pages of a truncated relation property before indexing", async () => {
+    const cursors: Array<string | null> = [];
+    const completed = await completeNotionPageProperties({
+      Related: { id: "relation-id", type: "relation", relation: [{ id: "page-a" }], has_more: true },
+    }, async (id, cursor) => {
+      expect(id).toBe("relation-id");
+      cursors.push(cursor);
+      return cursor === null
+        ? { object: "list", results: [{ type: "relation", relation: { id: "page-a" } }], has_more: true, next_cursor: "next" }
+        : { object: "list", results: [{ type: "relation", relation: { id: "page-b" } }], has_more: false };
+    });
+    expect(cursors).toEqual([null, "next"]);
+    expect(notionPageStructuredProperties("page", completed))
+      .toEqual([{ id: "relation-id", name: "Related", type: "relation", value: "2 linked pages" }]);
+  });
+
+  it("fails instead of storing a partially paginated property or silently omitting fields", async () => {
+    await expect(completeNotionPageProperties({
+      Assignee: { id: "people-id", type: "people", people: Array.from({ length: 25 }, () => ({ name: "A" })) },
+    }, async () => ({ object: "list", results: [], has_more: true })))
+      .rejects.toMatchObject({ code: "PAGINATION_INCOMPLETE" });
+    expect(() => notionPageStructuredProperties("page", Object.fromEntries(
+      Array.from({ length: 101 }, (_, index) => [`Field ${index}`, { id: `id-${index}`, type: "number", number: index }]),
+    ))).toThrow("CONTENT_LIMIT_EXCEEDED");
   });
 
   it("adds original and split title words to the searchable first chunk", () => {

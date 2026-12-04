@@ -1,5 +1,16 @@
 ﻿import { describe, expect, it } from "vitest";
-import { buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, validateFieldMapping } from "./notion.ts";
+import { assertCompleteNotionListPage, buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, validateFieldMapping } from "./notion.ts";
+
+describe("Notion list completeness", () => {
+  it("rejects a capped or cursorless provider response before cataloging rows", () => {
+    expect(() => assertCompleteNotionListPage({ has_more: false, next_cursor: null })).not.toThrow();
+    expect(() => assertCompleteNotionListPage({ has_more: true, next_cursor: "cursor" })).not.toThrow();
+    expect(() => assertCompleteNotionListPage({ has_more: false, request_status: { type: "incomplete" } }))
+      .toThrow("PROVIDER_RESULT_INCOMPLETE");
+    expect(() => assertCompleteNotionListPage({ has_more: true, next_cursor: null }))
+      .toThrow("PROVIDER_PAGINATION_INCOMPLETE");
+  });
+});
 
 const schema = {
   properties: {

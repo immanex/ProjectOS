@@ -20,6 +20,20 @@ export class NotionApiError extends Error {
   }
 }
 
+export function assertCompleteNotionListPage(page: {
+  has_more?: unknown;
+  next_cursor?: unknown;
+  request_status?: { type?: unknown };
+}) {
+  if (page.request_status?.type === "incomplete") {
+    throw new NotionApiError("PROVIDER_RESULT_INCOMPLETE", 409);
+  }
+  if (typeof page.has_more !== "boolean"
+      || page.has_more && (typeof page.next_cursor !== "string" || !page.next_cursor)) {
+    throw new NotionApiError("PROVIDER_PAGINATION_INCOMPLETE", 502);
+  }
+}
+
 export async function notionRequest<T>(path: string, accessToken: string, init: RequestInit = {}): Promise<T> {
   const url = new URL(path.replace(/^\//u, ""), `${NOTION_API_BASE}/`);
   if (url.origin !== NOTION_API_BASE.split("/v1")[0]) throw new NotionApiError("INVALID_PROVIDER_URL", 400);

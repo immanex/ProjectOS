@@ -1,6 +1,16 @@
 import { authorizeUser, getCorsHeaders, getProviderConfig, isUuid, jsonResponse, optionsResponse, readJsonBody, streamResponse } from "../_shared/ai.ts";
 import { buildBoundedQuestionContext, eventFrame, parseSseDataFrame, type AIContextRecord } from "../_shared/ai-core.ts";
 import { buildAIProviderRequest } from "../_shared/ai-provider.ts";
+import {
+  databaseIndexIsComplete,
+  formatKnowledgeGroups,
+  planStructuredKnowledgeQuestion,
+  selectAuthorizedKnowledgeDatabases,
+  structuredRowsForContext,
+  type AuthorizedKnowledgeDatabase,
+  type KnowledgeGroup,
+  type StructuredKnowledgeRow,
+} from "../_shared/knowledge-intelligence.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 
 type MessageRow = { id: string; project_id: string; body: string; project_sequence: number; created_at: string };
@@ -10,6 +20,155 @@ type KnowledgeChunkRow = { id: string; document_id: string; content: string; cre
 type RankedKnowledgeChunk = KnowledgeChunkRow & { retrieval_score: number };
 type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: string | null; locator: string | null };
 type ConversationTurn = { role: "user" | "assistant"; content: string };
+
+class StructuredKnowledgeError extends Error {
+  constructor(readonly code: string, readonly status: number, readonly databaseName?: string) {
+    super(code);
+  }
+}
+
+async function loadStructuredKnowledgeRecords(
+  client: SupabaseClient,
+  workspaceId: string,
+  projectId: string | null,
+  question: string,
+  conversation: ConversationTurn[],
+  maxInputBytes: number,
+): Promise<AIContextRecord[]> {
+  const plan = planStructuredKnowledgeQuestion(question);
+  if (!plan.needed) return [];
+  const { data: catalogData, error: catalogError } = await client.rpc("list_authorized_knowledge_databases", {
+    p_workspace_id: workspaceId,
+    p_project_id: projectId,
+  });
+  if (catalogError || !Array.isArray(catalogData)) throw new StructuredKnowledgeError("STRUCTURED_QUERY_UNAVAILABLE", 503);
+  const catalog = catalogData as AuthorizedKnowledgeDatabase[];
+  if (!catalog.length) return [];
+
+  const databases = selectAuthorizedKnowledgeDatabases(
+    plan, catalog, question, conversation.filter((turn) => turn.role === "user").map((turn) => turn.content),
+  );
+  if (databases.length === 0) {
+    if (plan.taskQuestion || plan.countOnly || /\b(database|table|rows?)\b/iu.test(question)) {
+      throw new StructuredKnowledgeError("DATABASE_SELECTION_REQUIRED", 422);
+    }
+    return [];
+  }
+  if (databases.length > 3) throw new StructuredKnowledgeError("DATABASE_SELECTION_REQUIRED", 422);
+
+  const results: AIContextRecord[] = [];
+  for (const database of databases) {
+    const authorizedRows = Number(database.authorized_rows);
+    const visibleRows = Number(database.indexed_rows);
+    const structuredRows = Number(database.structured_rows);
+    if (!Number.isSafeInteger(authorizedRows) || !Number.isSafeInteger(visibleRows)
+        || !Number.isSafeInteger(structuredRows) || authorizedRows < 0
+        || visibleRows < 0 || structuredRows < 0 || structuredRows > visibleRows
+        || visibleRows > authorizedRows) {
+      throw new StructuredKnowledgeError("STRUCTURED_QUERY_UNAVAILABLE", 503);
+    }
+    if (!databaseIndexIsComplete(database)) {
+      throw new StructuredKnowledgeError("STRUCTURED_INDEX_INCOMPLETE", 409, database.display_name);
+    }
+
+    const queryArgs = {
+      p_workspace_id: workspaceId,
+      p_project_id: projectId,
+      p_connection_id: database.connection_id,
+      p_data_source_id: database.data_source_id,
+      p_filter_kind: plan.filterKind,
+      p_filter_values: plan.filterValues,
+      p_priority_values: plan.priorityValues,
+      p_filter_date: plan.filterDate,
+    };
+    const maxRows = plan.countOnly ? 1 : 200;
+    const rows: StructuredKnowledgeRow[] = [];
+    let totalCount = 0;
+    let datasetUpdatedAt: string | null = null;
+    for (let offset = 0; offset < maxRows; offset += 100) {
+      const { data, error } = await client.rpc("query_authorized_knowledge_rows", {
+        ...queryArgs, p_limit: Math.min(100, maxRows - offset), p_offset: offset,
+      });
+      if (error || !Array.isArray(data)) throw new StructuredKnowledgeError("STRUCTURED_QUERY_UNAVAILABLE", 503);
+      const batch = data as StructuredKnowledgeRow[];
+      if (!batch.length) break;
+      const batchCount = Number(batch[0].total_count);
+      const batchUpdatedAt = batch[0].dataset_updated_at;
+      if (!Number.isSafeInteger(batchCount) || batchCount < 0 || typeof batchUpdatedAt !== "string"
+          || (datasetUpdatedAt !== null && (datasetUpdatedAt !== batchUpdatedAt || totalCount !== batchCount))) {
+        throw new StructuredKnowledgeError("STRUCTURED_INDEX_CHANGED", 409);
+      }
+      totalCount = batchCount;
+      datasetUpdatedAt = batchUpdatedAt;
+      rows.push(...batch);
+      if (plan.countOnly || rows.length >= totalCount) break;
+    }
+
+    let statusGroups: KnowledgeGroup[] = [];
+    let priorityGroups: KnowledgeGroup[] = [];
+    if (plan.report || plan.taskQuestion) {
+      const [statusResult, priorityResult] = await Promise.all([
+        client.rpc("aggregate_authorized_knowledge_rows", {
+          p_workspace_id: workspaceId, p_project_id: projectId,
+          p_connection_id: database.connection_id, p_data_source_id: database.data_source_id,
+          p_group_kind: "status",
+        }),
+        client.rpc("aggregate_authorized_knowledge_rows", {
+          p_workspace_id: workspaceId, p_project_id: projectId,
+          p_connection_id: database.connection_id, p_data_source_id: database.data_source_id,
+          p_group_kind: "priority",
+        }),
+      ]);
+      if (statusResult.error || priorityResult.error) throw new StructuredKnowledgeError("STRUCTURED_QUERY_UNAVAILABLE", 503);
+      statusGroups = (statusResult.data ?? []) as KnowledgeGroup[];
+      priorityGroups = (priorityResult.data ?? []) as KnowledgeGroup[];
+      if (statusGroups.reduce((sum, group) => sum + Number(group.row_count), 0) !== visibleRows
+          || priorityGroups.reduce((sum, group) => sum + Number(group.row_count), 0) !== visibleRows) {
+        throw new StructuredKnowledgeError("STRUCTURED_INDEX_CHANGED", 409);
+      }
+    }
+    const safeName = database.display_name.slice(0, 300);
+    const formatted = structuredRowsForContext(rows, Math.min(14_000, Math.max(2_000, Math.floor(maxInputBytes * 0.5))));
+    const complete = !plan.countOnly && rows.length === totalCount && formatted.complete;
+    const lines = [
+      `Database: ${safeName}`,
+      `Exact matching row count in the authorized index: ${totalCount}.`,
+      `Total indexed rows you may read in this database: ${visibleRows}.`,
+      `Filter: ${plan.filterKind}${plan.filterValues.length ? ` = ${plan.filterValues.join(", ")}` : ""}${plan.priorityValues.length ? `; priority = ${plan.priorityValues.join(", ")}` : ""}${plan.filterDate ? `; date = ${plan.filterDate}` : ""}.`,
+      statusGroups.length ? `Complete status counts for authorized indexed rows: ${formatKnowledgeGroups(statusGroups)}.` : "",
+      priorityGroups.length ? `Complete priority counts for authorized indexed rows: ${formatKnowledgeGroups(priorityGroups)}.` : "",
+      plan.countOnly ? "One example row may be shown below; the exact count above covers all matches." :
+        complete ? "The following is the complete matching row list:" :
+          `The following is a partial row list (${formatted.lines.length} of ${totalCount}); do not present it as a complete list:`,
+      ...formatted.lines,
+    ].filter(Boolean);
+    results.push({
+      id: database.source_resource_id,
+      type: "knowledge",
+      title: `${safeName} · structured report`,
+      excerpt: lines.join("\n").slice(0, 19_000),
+      created_at: datasetUpdatedAt ?? new Date().toISOString(),
+      url: database.canonical_url,
+      locator: "authorized indexed database rows",
+      retrieval_score: 1_000,
+    });
+    for (const row of rows.slice(0, 10)) {
+      if (row.resource_id === database.source_resource_id) continue;
+      results.push({
+        id: row.resource_id,
+        type: "knowledge",
+        title: row.title.slice(0, 300),
+        excerpt: row.structured_properties.slice(0, 18)
+          .map((field) => `${field.name}: ${field.value}`).join("\n").slice(0, 2_000),
+        created_at: row.indexed_at,
+        url: row.canonical_url,
+        locator: `row in ${safeName}`.slice(0, 300),
+        retrieval_score: 900,
+      });
+    }
+  }
+  return results;
+}
 
 function knowledgeSearchPlans(question: string) {
   const plans = [{ query: question, weight: 0.5 }];
@@ -237,8 +396,14 @@ Deno.serve(async (request) => {
     );
   }
   try {
+    records.push(...await loadStructuredKnowledgeRecords(
+      client, workspaceId, projectId, question, conversation, provider.maxInputBytes,
+    ));
     records.push(...await loadKnowledgeRecords(client, workspaceId, projectId, question, conversation));
-  } catch {
+  } catch (error) {
+    if (error instanceof StructuredKnowledgeError) {
+      return jsonResponse(request, { code: error.code, databaseName: error.databaseName }, error.status);
+    }
     return jsonResponse(request, { code: "KNOWLEDGE_CONTEXT_UNAVAILABLE" }, 500);
   }
 

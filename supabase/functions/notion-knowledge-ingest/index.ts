@@ -1,7 +1,7 @@
 import { getCorsHeaders, isUuid, jsonResponse, optionsResponse, readJsonBody } from "../_shared/ai.ts";
 import { getNotionResourceContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
 import { NotionApiError } from "../_shared/notion.ts";
-import { addDocumentTitleToKnowledgeChunks, chunkNotionKnowledge, collectNotionKnowledgeSegments, notionPagePropertySegments, NotionKnowledgeLimitError } from "../_shared/notion-knowledge.ts";
+import { addDocumentTitleToKnowledgeChunks, chunkNotionKnowledge, collectNotionKnowledgeSegments, completeNotionPageProperties, notionPagePropertySegments, notionPageStructuredProperties, NotionKnowledgeLimitError } from "../_shared/notion-knowledge.ts";
 
 type NotionPage = {
   id?: string;
@@ -126,9 +126,19 @@ Deno.serve(async (request) => {
     if (!page || page.id !== context.resource.provider_resource_id) throw new Error("INVALID_PAGE_RESPONSE");
 
     let apiCalls = 0;
+    const properties = await completeNotionPageProperties(page.properties ?? {}, async (propertyId, cursor) => {
+      apiCalls++;
+      if (apiCalls > 140) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+      const parameters = new URLSearchParams({ page_size: "100" });
+      if (cursor) parameters.set("start_cursor", cursor);
+      return await notionRequestWithContext(
+        context,
+        `pages/${encodeURIComponent(context.resource.provider_resource_id)}/properties/${encodeURIComponent(propertyId)}?${parameters.toString()}`,
+      );
+    });
     const blockSegments = await collectNotionKnowledgeSegments(context.resource.provider_resource_id, async (blockId, cursor) => {
       apiCalls++;
-      if (apiCalls > 120) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
+      if (apiCalls > 140) throw new NotionKnowledgeLimitError("CONTENT_LIMIT_EXCEEDED");
       const parameters = new URLSearchParams({ page_size: "100" });
       if (cursor) parameters.set("start_cursor", cursor);
       return await notionRequestWithContext(
@@ -137,8 +147,9 @@ Deno.serve(async (request) => {
       );
     }, { maxDepth: 8, maxBlocks: 2_000, maxPages: 120 });
 
-    const title = qualifyPageTitle(pageTitle(page), await databaseTitleForResource(context));
-    const propertySegments = notionPagePropertySegments(context.resource.provider_resource_id, page.properties ?? {});
+    const title = qualifyPageTitle(pageTitle({ ...page, properties }), await databaseTitleForResource(context));
+    const structuredProperties = notionPageStructuredProperties(context.resource.provider_resource_id, properties);
+    const propertySegments = notionPagePropertySegments(context.resource.provider_resource_id, properties);
     const propertyText = propertySegments.map((segment) => segment.text).join("\n");
     const segments = [
       ...(propertyText ? [{ blockId: context.resource.provider_resource_id, blockType: "database properties", text: propertyText }] : []),
@@ -156,8 +167,8 @@ Deno.serve(async (request) => {
     const editedAt = typeof page.last_edited_time === "string" && Number.isFinite(Date.parse(page.last_edited_time))
       ? new Date(page.last_edited_time).toISOString()
       : null;
-    const contentHash = await sha256(JSON.stringify({ title, chunks }));
-    const { data: stored, error: storeError } = await context.service.rpc("store_knowledge_document", {
+    const contentHash = await sha256(JSON.stringify({ title, chunks, structuredProperties }));
+    const { data: stored, error: storeError } = await context.service.rpc("store_knowledge_document_structured", {
       p_actor_id: context.userId,
       p_job_id: start.job_id,
       p_resource_id: context.resource.id,
@@ -167,6 +178,7 @@ Deno.serve(async (request) => {
       p_source_last_edited_at: editedAt,
       p_content_hash: contentHash,
       p_chunks: chunks,
+      p_properties: structuredProperties,
     });
     if (storeError || !stored) throw new Error("KNOWLEDGE_STORE_FAILED");
     return jsonResponse(request, { jobId: start.job_id, status: "indexed", ...stored as object });

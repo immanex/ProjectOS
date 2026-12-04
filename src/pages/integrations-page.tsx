@@ -519,10 +519,6 @@ export default function IntegrationsPage() {
 
       for (const page of processablePages) {
         updateProgress({ currentTitle: page.title });
-        if (page.indexStatus === "indexed") {
-          updateProgress({ processed: progress.processed + 1, ready: progress.ready + 1 });
-          continue;
-        }
         if (page.indexStatus === "indexing" || page.indexStatus === "queued") {
           updateProgress({ processed: progress.processed + 1, pending: progress.pending + 1 });
           continue;
@@ -543,12 +539,13 @@ export default function IntegrationsPage() {
         });
       }
 
-      const completed = progress.processed >= progress.total;
+      const completed = progress.processed >= progress.total
+        && progress.failed === 0 && discovered.failedDatabases.length === 0 && !discovered.truncated;
       updateProgress({
         phase: completed ? "complete" : "error",
         ...(grantRequestFailed ? { message: "Some page access grants failed. Check that you can share this connection's pages and that migration 20261204000400 is applied." } : {}),
       });
-      const suffix = discovered.truncated ? " The 10,000-page safety limit was reached; remaining pages were not included in this run." : " Run setup again after adding or sharing new Notion pages.";
+      const suffix = discovered.truncated ? " The page limit was reached, so this is not a complete index." : " Run setup again after adding or sharing new Notion pages.";
       setNotice(`Notion setup finished: ${progress.ready} ready for AI, ${progress.pending} already indexing, ${progress.failed} failed, ${progress.skipped} unavailable.${suffix}`);
     } catch {
       updateProgress({ phase: "error", message: "Discovery stopped before indexing. Check the Notion connection and retry." });
@@ -596,6 +593,7 @@ export default function IntegrationsPage() {
           phase: "discovering", discovered: state.pageCount, currentTitle: state.databaseTitle,
         }),
       });
+      if (discovered.truncated) throw new Error("DATABASE_DISCOVERY_LIMIT_REACHED");
       const pages = discovered.pages;
       const availablePages = pages.filter((page) => page.status === "available");
       const blockedByGrant = new Set<string>();
@@ -651,10 +649,10 @@ export default function IntegrationsPage() {
         });
       }
 
-      const completed = progress.processed >= progress.total;
+      const completed = progress.processed >= progress.total && progress.failed === 0;
       const message = grantRequestFailed ? "Some rows could not be shared. Check that you own this connection or manage the shared connection." : undefined;
       updateProgress({ phase: completed ? "complete" : "error", currentTitle: undefined, ...(message ? { message } : {}) });
-      const suffix = discovered.truncated ? " The database exceeded the 10,000-row setup limit; run setup again for the remaining rows." : " Re-run this setup after adding new rows to refresh the database index.";
+      const suffix = " Re-run this setup after adding new rows to refresh the database index.";
       setNotice(`“${databaseTitle}” setup finished: ${progress.ready} rows ready for AI, ${progress.pending} indexing, ${progress.failed} failed, ${progress.skipped} unavailable.${suffix}`);
     } catch {
       updateProgress({ phase: "error", message: "Database setup stopped. Check that Notion can share this database with the connection, then retry." });
