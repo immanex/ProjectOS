@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 import { z } from "zod";
 import { getSupabaseClient } from "@/lib/supabase";
+import { useWorkspace } from "@/workspaces/workspace-context";
 import { AssistantMarkdown } from "./assistant-markdown";
 
 type SourceReference = {
@@ -14,7 +15,6 @@ type SourceReference = {
   locator: string | null;
 };
 type ChatTurn = { question: string; answer: string; sources: SourceReference[] };
-type ConversationMessage = { role: "user" | "assistant"; content: string };
 
 const sourcesSchema = z.array(z.object({
   id: z.string().uuid(),
@@ -44,28 +44,6 @@ function functionError(status: number, body?: unknown) {
   if (status === 503 && code === "AI_NOT_CONFIGURED") return "The AI provider is not configured for this environment.";
   if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Authorized Knowledge could not be retrieved. No answer was generated.";
   return "The assistant is temporarily unavailable. No complete answer was generated.";
-}
-
-function boundedConversation(turns: ChatTurn[]): ConversationMessage[] {
-  const encoder = new TextEncoder();
-  let bytes = 0;
-  const messages: ConversationMessage[] = [];
-  for (const turn of turns.slice(-4).reverse()) {
-    for (const message of [
-      { role: "assistant" as const, content: turn.answer },
-      { role: "user" as const, content: turn.question },
-    ]) {
-      let content = message.content.slice(0, 1_200);
-      while (content && bytes + encoder.encode(content).byteLength > 7_000) {
-        content = content.slice(0, Math.floor(content.length * 0.75));
-      }
-      if (!content) continue;
-      bytes += encoder.encode(content).byteLength;
-      messages.push({ role: message.role, content });
-    }
-    if (bytes >= 7_000) break;
-  }
-  return messages.reverse();
 }
 
 function Sources({ sources }: { sources: SourceReference[] }) {
@@ -128,21 +106,88 @@ export function AIQuestionPanel({
   disabledReason?: string;
   suggestions: string[];
 }) {
+  const { workspaceId } = useWorkspace();
+  const projectId = "project_id" in scope ? scope.project_id : null;
+  const scopedWorkspaceId = "workspace_id" in scope ? scope.workspace_id : workspaceId;
   const [question, setQuestion] = useState("");
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [activeTurn, setActiveTurn] = useState<ChatTurn | null>(null);
   const [errorText, setErrorText] = useState("");
   const [busy, setBusy] = useState(false);
   const requestController = useRef<AbortController | null>(null);
+  const restoreGeneration = useRef(0);
+  const permissionRevision = useRef<number | null>(null);
 
   useEffect(() => () => requestController.current?.abort(), []);
+  useEffect(() => {
+    if (!scopedWorkspaceId) return;
+    const generation = ++restoreGeneration.current;
+    let cancelled = false;
+    const restore = async () => {
+      try {
+        const client = getSupabaseClient();
+        let query = client.from("assistant_conversations").select("id")
+          .eq("workspace_id", scopedWorkspaceId)
+          .order("created_at", { ascending: false }).limit(1);
+        query = projectId ? query.eq("project_id", projectId) : query.is("project_id", null);
+        const { data: conversations, error } = await query;
+        if (error || !conversations?.[0]) return;
+        const id = conversations[0].id;
+        const turnsResult = await client.from("assistant_turns")
+          .select("question, answer, sources").eq("conversation_id", id)
+          .order("created_at", { ascending: false }).limit(30);
+        if (turnsResult.error || cancelled || restoreGeneration.current !== generation) return;
+        setConversationId(id);
+        setHistory((turnsResult.data ?? []).reverse().map((turn) => ({
+          question: turn.question,
+          answer: turn.answer,
+          sources: sourcesSchema.safeParse(turn.sources).data ?? [],
+        })));
+      } catch { /* The assistant remains usable if history cannot be restored. */ }
+    };
+    void restore();
+    return () => { cancelled = true; };
+  }, [scopedWorkspaceId, projectId]);
+
+  useEffect(() => {
+    if (!scopedWorkspaceId) return;
+    let cancelled = false;
+    permissionRevision.current = null;
+    const checkRevision = async () => {
+      const { data, error } = await getSupabaseClient().rpc("current_assistant_memory_revision", {
+        p_workspace_id: scopedWorkspaceId,
+      });
+      if (cancelled || error || !Number.isSafeInteger(Number(data))) return;
+      const revision = Number(data);
+      if (permissionRevision.current !== null && permissionRevision.current !== revision) {
+        requestController.current?.abort();
+        restoreGeneration.current++;
+        setHistory([]);
+        setActiveTurn(null);
+        setConversationId(null);
+        setErrorText("Your access changed. This chat was cleared; start a new question to use current permissions.");
+      }
+      permissionRevision.current = revision;
+    };
+    const onVisible = () => { if (!document.hidden) void checkRevision(); };
+    void checkRevision();
+    const timer = window.setInterval(() => void checkRevision(), 15_000);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [scopedWorkspaceId]);
 
   async function askQuestion(suggested?: string) {
     const input = (suggested ?? question).trim();
     if (!input || input.length > 4_000 || disabledReason || busy) return;
 
     const completedHistory = activeTurn?.answer ? [...history, activeTurn] : history;
-    const conversation = boundedConversation(completedHistory);
     setHistory(completedHistory);
     setActiveTurn({ question: input, answer: "", sources: [] });
     setQuestion("");
@@ -154,6 +199,17 @@ export function AIQuestionPanel({
       const client = getSupabaseClient();
       const { data: sessionData, error: sessionError } = await client.auth.getSession();
       if (sessionError || !sessionData.session?.access_token) throw new Error("UNAUTHENTICATED");
+      if (!scopedWorkspaceId) throw new Error("WORKSPACE_UNAVAILABLE");
+      let currentConversationId = conversationId;
+      if (!currentConversationId) {
+        restoreGeneration.current++;
+        const { data: created, error: createError } = await client.from("assistant_conversations")
+          .insert({ workspace_id: scopedWorkspaceId, project_id: projectId, owner_user_id: sessionData.session.user.id })
+          .select("id").single();
+        if (createError || !created) throw new Error("Could not start a private chat. Please try again.");
+        currentConversationId = created.id;
+        setConversationId(created.id);
+      }
       const response = await fetch(import.meta.env.VITE_SUPABASE_URL.replace(/\/$/u, "") + "/functions/v1/ai-query", {
         method: "POST",
         headers: {
@@ -162,7 +218,7 @@ export function AIQuestionPanel({
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         },
-        body: JSON.stringify({ ...scope, question: input, conversation }),
+        body: JSON.stringify({ ...scope, question: input, conversation_id: currentConversationId }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -192,6 +248,8 @@ export function AIQuestionPanel({
           setActiveTurn((current) => current ? { ...current, sources: parsed.data } : current);
         } else if (eventName === "error") {
           streamError = "The assistant is temporarily unavailable. No complete answer was generated.";
+        } else if (eventName === "memory_error") {
+          setErrorText("The answer was generated, but this chat turn could not be saved. Ask again if you need it in your history.");
         }
       };
       while (true) {
@@ -223,7 +281,20 @@ export function AIQuestionPanel({
     <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4">
         <div><h2 className="text-sm font-bold text-[#eff4ff]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#8190a9]">{description}</p></div>
-        {(history.length > 0 || activeTurn) && <button className="inline-flex items-center gap-2 rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202c41] disabled:opacity-50" disabled={busy} onClick={() => { setHistory([]); setActiveTurn(null); setErrorText(""); }} type="button"><RotateCcw size={13} />New chat</button>}
+        {(history.length > 0 || activeTurn) && (
+          <button
+            className="inline-flex items-center gap-2 rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202c41]"
+            disabled={busy}
+            onClick={() => {
+              restoreGeneration.current++;
+              setConversationId(null);
+              setHistory([]);
+              setActiveTurn(null);
+              setErrorText("");
+            }}
+            type="button"
+          ><RotateCcw size={13} />New chat</button>
+        )}
       </header>
       <div className="p-5 sm:p-6">
         {disabledReason

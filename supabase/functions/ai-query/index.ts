@@ -1,4 +1,4 @@
-import { authorizeUser, getCorsHeaders, getProviderConfig, isUuid, jsonResponse, optionsResponse, readJsonBody, streamResponse } from "../_shared/ai.ts";
+import { authorizeUser, getCorsHeaders, getProviderConfig, getServiceClient, isUuid, jsonResponse, optionsResponse, readJsonBody, streamResponse } from "../_shared/ai.ts";
 import { buildBoundedQuestionContext, citedContextRecords, eventFrame, parseSseDataFrame, type AIContextRecord } from "../_shared/ai-core.ts";
 import { buildAIProviderRequest } from "../_shared/ai-provider.ts";
 import {
@@ -305,8 +305,12 @@ Deno.serve(async (request) => {
   if (!question || question.length > 4_000 || new TextEncoder().encode(question).byteLength > 8_000) {
     return jsonResponse(request, { code: "INVALID_REQUEST" }, 400);
   }
-  const conversation = parseConversation(input.conversation);
+  let conversation = parseConversation(input.conversation);
   if (!conversation) return jsonResponse(request, { code: "INVALID_REQUEST" }, 400);
+  const conversationId = input.conversation_id;
+  if (conversationId !== undefined && !isUuid(conversationId)) {
+    return jsonResponse(request, { code: "INVALID_REQUEST" }, 400);
+  }
   const provider = getProviderConfig();
   if (!provider) return jsonResponse(request, { code: "AI_NOT_CONFIGURED" }, 503);
 
@@ -338,6 +342,32 @@ Deno.serve(async (request) => {
   if (!workspaceResult.data) return jsonResponse(request, { code: "WORKSPACE_ACCESS_DENIED" }, 403);
   if ((workspaceResult.data as { assistant_disabled: boolean }).assistant_disabled) {
     return jsonResponse(request, { code: "AI_DISABLED" }, 403);
+  }
+
+  let memoryRevision: number | null = null;
+  if (typeof conversationId === "string") {
+    const [threadResult, revisionResult] = await Promise.all([
+      client.from("assistant_conversations").select("id, workspace_id, project_id")
+        .eq("id", conversationId).maybeSingle(),
+      client.rpc("current_assistant_memory_revision", { p_workspace_id: workspaceId }),
+    ]);
+    const thread = threadResult.data;
+    if (threadResult.error || !thread || thread.workspace_id !== workspaceId
+        || thread.project_id !== projectId) {
+      return jsonResponse(request, { code: "CONVERSATION_ACCESS_DENIED" }, 403);
+    }
+    if (revisionResult.error || !Number.isSafeInteger(Number(revisionResult.data))) {
+      return jsonResponse(request, { code: "CONVERSATION_UNAVAILABLE" }, 503);
+    }
+    memoryRevision = Number(revisionResult.data);
+    const turnsResult = await client.from("assistant_turns")
+      .select("question, answer").eq("conversation_id", conversationId)
+      .order("created_at", { ascending: false }).limit(4);
+    if (turnsResult.error) return jsonResponse(request, { code: "CONVERSATION_UNAVAILABLE" }, 503);
+    conversation = (turnsResult.data ?? []).reverse().flatMap((turn) => [
+      { role: "user" as const, content: turn.question.slice(0, 1_200) },
+      { role: "assistant" as const, content: turn.answer.slice(0, 1_200) },
+    ]);
   }
 
   const rateResult = projectId
@@ -482,6 +512,21 @@ Deno.serve(async (request) => {
               : excerpt.slice(0, 1_000),
             citation_id, url: url ?? null, locator: locator ?? null,
           }));
+        if (typeof conversationId === "string" && answer.trim() && memoryRevision !== null) {
+          const revisionResult = await client.rpc("current_assistant_memory_revision", { p_workspace_id: workspaceId });
+          if (revisionResult.error || Number(revisionResult.data) !== memoryRevision) {
+            emit("memory_error", { code: "MEMORY_ACCESS_CHANGED" });
+          } else {
+            const { error: saveError } = await getServiceClient().from("assistant_turns").insert({
+              conversation_id: conversationId,
+              question,
+              answer: answer.slice(0, 20_000),
+              sources,
+              permission_revision: memoryRevision,
+            });
+            if (saveError) emit("memory_error", { code: "MEMORY_SAVE_FAILED" });
+          }
+        }
         emit("sources", { sources });
         emit("done", {});
         controller.close();

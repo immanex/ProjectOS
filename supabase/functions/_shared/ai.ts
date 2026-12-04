@@ -76,6 +76,20 @@ function getPublishableKey(): string | undefined {
   return Deno.env.get("SUPABASE_ANON_KEY");
 }
 
+export function getServiceClient(): SupabaseClient {
+  const url = Deno.env.get("SUPABASE_URL");
+  const keysJson = Deno.env.get("SUPABASE_SECRET_KEYS");
+  let key: string | undefined;
+  if (keysJson) {
+    try { key = (JSON.parse(keysJson) as Record<string, string>).default; } catch { /* legacy fallback */ }
+  }
+  key ||= Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) throw new Error("SERVICE_CONFIGURATION_MISSING");
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+}
+
 export async function authorizeUser(request: Request): Promise<AuthorizedRequest | null> {
   const authorization = request.headers.get("authorization");
   const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
