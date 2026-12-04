@@ -14,6 +14,7 @@ import {
   type StructuredKnowledgeRow,
 } from "../_shared/knowledge-intelligence.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
+import { googleCalendarRequest } from "../_shared/google-calendar.ts";
 
 type MessageRow = { id: string; project_id: string; body: string; project_sequence: number; created_at: string };
 type TaskRow = { id: string; project_id: string; title: string; description: string | null; status: string; priority: string; deadline: string | null; created_at: string };
@@ -23,6 +24,95 @@ type RankedKnowledgeChunk = KnowledgeChunkRow & { retrieval_score: number };
 type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: string | null; locator: string | null };
 type ConversationTurn = { role: "user" | "assistant"; content: string };
 type WhatsAppMessageRow = { id: string; import_id: string; chat_title: string; sender: string; body: string; sent_at: string; relevance: number };
+type CalendarResourceRow = { id: string; connection_id: string; provider_resource_id: string; display_name: string; status: string };
+
+function calendarQuestion(question: string) {
+  return /\b(calendar|meeting|schedule|appointment|availability|free.?busy|upcoming|tomorrow|next week|this week)\b/iu.test(question);
+}
+
+async function calendarEventUuid(calendarId: string, eventId: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${calendarId}:${eventId}`)));
+  digest[6] = (digest[6] & 0x0f) | 0x40;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function loadCalendarRecords(
+  client: SupabaseClient, workspaceId: string, projectId: string | null, question: string,
+): Promise<AIContextRecord[]> {
+  if (!calendarQuestion(question)) return [];
+  const { data: resourceIds, error: idsError } = await client.rpc("ai_knowledge_resource_ids", {
+    p_workspace_id: workspaceId, p_project_id: projectId,
+  });
+  if (idsError || !Array.isArray(resourceIds)) throw new Error("CALENDAR_SCOPE_UNAVAILABLE");
+  if (resourceIds.length === 0) return [];
+  const resources: CalendarResourceRow[] = [];
+  for (let start = 0; start < resourceIds.length; start += 100) {
+    const { data, error } = await client.from("integration_resources")
+      .select("id, connection_id, provider_resource_id, display_name, status")
+      .in("id", resourceIds.slice(start, start + 100))
+      .eq("resource_kind", "google_calendar").eq("status", "available")
+      .limit(21);
+    if (error) throw new Error("CALENDAR_SCOPE_UNAVAILABLE");
+    resources.push(...(data ?? []) as CalendarResourceRow[]);
+    if (resources.length > 20) throw new Error("CALENDAR_SCOPE_TOO_LARGE");
+  }
+  if (resources.length > 20) throw new Error("CALENDAR_SCOPE_TOO_LARGE");
+  const now = new Date();
+  const from = new Date(now.getTime() - 86_400_000).toISOString();
+  const to = new Date(now.getTime() + 30 * 86_400_000).toISOString();
+  const records: AIContextRecord[] = [];
+  for (const calendar of resources) {
+    const events: Array<Record<string, unknown>> = [];
+    let nextPage: string | null = null;
+    do {
+      const query = new URLSearchParams({
+        timeMin: from, timeMax: to, singleEvents: "true", orderBy: "startTime", maxResults: "100",
+      });
+      if (nextPage) query.set("pageToken", nextPage);
+      const response = await googleCalendarRequest(calendar.connection_id, workspaceId,
+        `/calendars/${encodeURIComponent(calendar.provider_resource_id)}/events?${query}`);
+      if (!Array.isArray(response.items)) throw new Error("CALENDAR_EVENTS_INVALID");
+      events.push(...response.items as Array<Record<string, unknown>>);
+      nextPage = typeof response.nextPageToken === "string" ? response.nextPageToken : null;
+      if (events.length > 100 || records.length + events.length > 100) throw new Error("CALENDAR_SCOPE_TOO_LARGE");
+    } while (nextPage);
+    records.push({
+      id: calendar.id, type: "knowledge", title: `${calendar.display_name} · upcoming calendar report`,
+      excerpt: `Complete event count for ${from} through ${to}: ${events.length}. This is a live Google Calendar read.`,
+      created_at: now.toISOString(), locator: "live calendar report", retrieval_score: 3,
+    });
+    for (const event of events) {
+      const id = typeof event.id === "string" ? event.id : null;
+      if (!id || event.status === "cancelled") continue;
+      const start = event.start as Record<string, unknown> | undefined;
+      const end = event.end as Record<string, unknown> | undefined;
+      const eventStart = typeof start?.dateTime === "string" ? start.dateTime
+        : typeof start?.date === "string" ? start.date : now.toISOString();
+      const eventEnd = typeof end?.dateTime === "string" ? end.dateTime
+        : typeof end?.date === "string" ? end.date : "unknown";
+      const attendees = Array.isArray(event.attendees) ? (event.attendees as Array<Record<string, unknown>>)
+        .slice(0, 20).map((person) => typeof person.displayName === "string" ? person.displayName
+          : typeof person.email === "string" ? person.email : "").filter(Boolean).join(", ") : "";
+      records.push({
+        id: await calendarEventUuid(calendar.id, id), type: "knowledge",
+        title: `${calendar.display_name} · ${typeof event.summary === "string" ? event.summary.slice(0, 200) : "Busy"}`,
+        excerpt: [
+          `Start: ${eventStart}`, `End: ${eventEnd}`,
+          typeof event.location === "string" ? `Location: ${event.location}` : "",
+          attendees ? `Attendees: ${attendees}` : "",
+          typeof event.description === "string" ? event.description.slice(0, 1200) : "",
+        ].filter(Boolean).join("\n"),
+        created_at: eventStart,
+        url: typeof event.htmlLink === "string" && event.htmlLink.startsWith("https://") ? event.htmlLink : null,
+        locator: "live Google Calendar event",
+        retrieval_score: 2,
+      });
+    }
+  }
+  return records;
+}
 
 class StructuredKnowledgeError extends Error {
   constructor(readonly code: string, readonly status: number, readonly databaseName?: string) {
@@ -444,6 +534,8 @@ Deno.serve(async (request) => {
     locator: "imported chat message",
     retrieval_score: row.relevance,
   })));
+  try { records.push(...await loadCalendarRecords(client, workspaceId, projectId, question)); }
+  catch { return jsonResponse(request, { code: "CALENDAR_CONTEXT_UNAVAILABLE" }, 503); }
   try {
     const structuredRecords = await loadStructuredKnowledgeRecords(
       client, workspaceId, projectId, question, conversation, provider.maxInputBytes,

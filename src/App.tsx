@@ -14,6 +14,7 @@ import TeamPage from "@/pages/team-page";
 import SettingsPage from "@/pages/settings-page";
 import ProjectPage from "@/projects/project-page";
 import NotionOAuthCallbackPage from "@/pages/notion-oauth-callback-page";
+import GoogleCalendarCallbackPage from "@/pages/google-calendar-callback-page";
 import AcceptInvitePage from "@/pages/accept-invite-page";
 
 function ConfigurationNotice() {
@@ -74,6 +75,7 @@ export default function App() {
       <Route path="/update-password" element={<UpdatePasswordPage />} />
       <Route element={<AuthGuard />}>
         <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
+        <Route path="/integrations/google-calendar/callback" element={<GoogleCalendarCallbackPage />} />
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
         <Route element={<WorkspaceLayout />}>
           <Route path="/" element={<DashboardPage />} />

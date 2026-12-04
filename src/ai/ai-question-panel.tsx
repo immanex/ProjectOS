@@ -43,6 +43,7 @@ function functionError(status: number, body?: unknown) {
   if (status === 409) return "Archived projects are read-only. Restore the project before asking a question.";
   if (status === 503 && code === "AI_NOT_CONFIGURED") return "The AI provider is not configured for this environment.";
   if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Authorized Knowledge could not be retrieved. No answer was generated.";
+  if (code === "CALENDAR_CONTEXT_UNAVAILABLE") return "Authorized Google Calendar events could not be retrieved completely. No answer was generated.";
   return "The assistant is temporarily unavailable. No complete answer was generated.";
 }
 
