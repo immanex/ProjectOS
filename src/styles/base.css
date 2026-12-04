@@ -105,19 +105,9 @@
   }
 }
 
-@keyframes strand-flow {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes strand-pulse {
+@keyframes strand-draw {
   from {
     stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: -1;
   }
 }
 
@@ -135,6 +125,7 @@
 }
 
 @theme {
+  --animate-strand-draw: strand-draw 1.6s var(--ease-out-soft) both;
   --animate-rise-in: rise-in 0.5s var(--ease-out-soft) both;
   --animate-skeleton: skeleton 1.6s ease-in-out infinite;
 }

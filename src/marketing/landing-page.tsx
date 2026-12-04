@@ -1,3 +1,13 @@
+import { Hero } from "./hero";
+import { SiteHeader } from "./site-header";
+
 export default function LandingPage() {
-  return <main>Landing</main>;
+  return (
+    <>
+      <SiteHeader />
+      <main>
+        <Hero />
+      </main>
+    </>
+  );
 }
