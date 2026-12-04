@@ -1,147 +1,91 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
+import { CitationMark } from "./citations";
+import { parseMarkdownBlocks, type MarkdownBlock } from "./markdown-blocks";
+import { numberCitations, type NumberedSource } from "./sources";
 
-type MarkdownBlock =
-  | { kind: "heading"; level: number; text: string }
-  | { kind: "paragraph" | "quote"; lines: string[] }
-  | { kind: "list"; ordered: boolean; items: string[] }
-  | { kind: "code"; text: string };
+type CitationOptions = {
+  sources?: NumberedSource[];
+  openSourceId?: string | null;
+  onOpenSource?: (id: string) => void;
+};
 
-function normalizeMarkdown(value: string) {
-  return value
-    .replace(/\\(?=[#*`>+-])/gu, "")
-    .replace(/\r\n?/gu, "\n");
+type InlineRenderer = (value: string) => ReactNode[];
+
+const INLINE = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+`|\*[^*\n]+?\*|\[S\d{1,2}\]|(?<!!)\[[^\]]+\]\(https:\/\/[^)\s]+\))/gu;
+
+function createInlineRenderer(text: string, { sources = [], openSourceId, onOpenSource }: CitationOptions): InlineRenderer {
+  const numbers = numberCitations(text);
+  const byNumber = new Map(sources.map((item) => [item.number, item.source]));
+
+  const renderInline: InlineRenderer = (value) => value
+    // Keep a citation on the same line as the words it supports.
+    .replace(/\s+(?=\[S\d{1,2}\])/gu, " ")
+    .split(INLINE).filter(Boolean).map((part, index) => {
+      const citation = part.match(/^\[(S\d{1,2})\]$/u);
+      if (citation) {
+        const number = numbers.get(citation[1])!;
+        const source = byNumber.get(number);
+        return <CitationMark active={Boolean(source) && source?.id === openSourceId} key={index} number={number} onOpen={source && onOpenSource ? () => onOpenSource(source.id) : undefined} source={source} />;
+      }
+      if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
+        return <strong className="font-semibold text-foreground" key={index}>{renderInline(part.slice(2, -2))}</strong>;
+      }
+      if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={index}>{renderInline(part.slice(1, -1))}</em>;
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-secondary-foreground" key={index}>{part.slice(1, -1)}</code>;
+      }
+      const link = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/u);
+      if (link) return <a className="font-medium text-brand underline underline-offset-3 hover:decoration-2" href={link[2]} key={index} rel="noreferrer" target="_blank">{link[1]}</a>;
+      return part;
+    });
+  return renderInline;
 }
 
-function renderInline(value: string): ReactNode[] {
-  const pattern = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+`|\*[^*\n]+?\*|(?<!!)\[[^\]]+\]\(https:\/\/[^)\s]+\))/gu;
-  return value.split(pattern).filter(Boolean).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong className="font-bold text-[#f1f4ff]" key={index}>{part.slice(2, -2)}</strong>;
+function Block({ block, renderInline, nested = false }: { block: MarkdownBlock; renderInline: InlineRenderer; nested?: boolean }) {
+  switch (block.kind) {
+    case "heading": {
+      const Heading = block.level <= 2 ? "h4" : "h5";
+      return <Heading className={cn("font-semibold text-foreground not-first:pt-2", block.level <= 2 ? "text-base tracking-[-0.01em]" : "text-15")}>{renderInline(block.text)}</Heading>;
     }
-    if (part.startsWith("__") && part.endsWith("__")) {
-      return <strong className="font-bold text-[#f1f4ff]" key={index}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*")) {
-      return <em key={index}>{part.slice(1, -1)}</em>;
-    }
-    if (part.startsWith("`") && part.endsWith("`")) {
-      return <code className="rounded bg-[#101a2a] px-1.5 py-0.5 font-mono text-[0.92em] text-[#d7ceff]" key={index}>{part.slice(1, -1)}</code>;
-    }
-    const link = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/u);
-    if (link) {
-      return <a className="text-[#c2b8ff] underline underline-offset-2" href={link[2]} key={index} rel="noreferrer" target="_blank">{link[1]}</a>;
-    }
-    return part;
-  });
-}
-
-function parseBlocks(markdown: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
-  const lines = normalizeMarkdown(markdown).split("\n");
-  let paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
-  let quote: string[] = [];
-  let code: string[] | null = null;
-
-  const flushParagraph = () => {
-    if (paragraph.length) blocks.push({ kind: "paragraph", lines: paragraph });
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (list) blocks.push({ kind: "list", ...list });
-    list = null;
-  };
-  const flushQuote = () => {
-    if (quote.length) blocks.push({ kind: "quote", lines: quote });
-    quote = [];
-  };
-
-  for (const line of lines) {
-    if (code) {
-      if (/^\s*```/u.test(line)) {
-        blocks.push({ kind: "code", text: code.join("\n") });
-        code = null;
-      } else {
-        code.push(line);
-      }
-      continue;
-    }
-    if (/^\s*```/u.test(line)) {
-      flushParagraph();
-      flushList();
-      flushQuote();
-      code = [];
-      continue;
-    }
-
-    const heading = line.match(/^\s{0,3}(#{1,4})\s+(.+?)\s*#*\s*$/u);
-    if (heading) {
-      flushParagraph();
-      flushList();
-      flushQuote();
-      blocks.push({ kind: "heading", level: heading[1].length, text: heading[2] });
-      continue;
-    }
-
-    const unordered = line.match(/^\s*[-*+]\s+(.+)$/u);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/u);
-    if (unordered || ordered) {
-      flushParagraph();
-      flushQuote();
-      const nextList = { ordered: Boolean(ordered), item: (unordered ?? ordered)![1] };
-      if (list && list.ordered !== nextList.ordered) flushList();
-      list ??= { ordered: nextList.ordered, items: [] };
-      list.items.push(nextList.item);
-      continue;
-    }
-
-    const blockquote = line.match(/^\s*>\s?(.*)$/u);
-    if (blockquote) {
-      flushParagraph();
-      flushList();
-      quote.push(blockquote[1]);
-      continue;
-    }
-
-    if (!line.trim()) {
-      flushParagraph();
-      flushList();
-      flushQuote();
-      continue;
-    }
-
-    flushList();
-    flushQuote();
-    paragraph.push(line.trim());
-  }
-
-  flushParagraph();
-  flushList();
-  flushQuote();
-  if (code) blocks.push({ kind: "code", text: code.join("\n") });
-  return blocks;
-}
-
-export function AssistantMarkdown({ text }: { text: string }) {
-  return <div className="mt-3 space-y-3 text-sm leading-7 text-[#cfdaee]">
-    {parseBlocks(text).map((block, index) => {
-      if (block.kind === "heading") {
-        const Heading = block.level <= 2 ? "h4" : "h5";
-        return <Heading className="pt-1 text-sm font-bold text-[#e9edff]" key={index}>{renderInline(block.text)}</Heading>;
-      }
-      if (block.kind === "paragraph") {
-        return <p key={index}>{renderInline(block.lines.join(" "))}</p>;
-      }
-      if (block.kind === "quote") {
-        return <blockquote className="border-l-2 border-[#7568d7] pl-3 text-[#b7c4da]" key={index}>{renderInline(block.lines.join(" "))}</blockquote>;
-      }
-      if (block.kind === "code") {
-        return <pre className="overflow-x-auto rounded-lg bg-[#101a2a] p-3 font-mono text-xs leading-5 text-[#d7ceff]" key={index}><code>{block.text}</code></pre>;
-      }
+    case "paragraph":
+      return <p>{renderInline(block.text)}</p>;
+    case "quote":
+      return <blockquote className="border-l-2 border-accent-strong pl-4 text-muted-foreground">{renderInline(block.text)}</blockquote>;
+    case "code":
+      return <pre className="overflow-x-auto rounded-lg border bg-muted p-3.5 font-mono text-13 leading-relaxed text-foreground"><code>{block.text}</code></pre>;
+    case "rule":
+      return <hr className="my-5" />;
+    case "table":
+      return (
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="border-b bg-muted/60"><tr>{block.header.map((cell, index) => <th className="px-3.5 py-2 text-13 font-semibold" key={index} scope="col">{renderInline(cell)}</th>)}</tr></thead>
+            <tbody className="divide-y">{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, index) => <td className="px-3.5 py-2 align-top" key={index}>{renderInline(cell)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
+    case "list": {
       const List = block.ordered ? "ol" : "ul";
-      return <List className={`${block.ordered ? "list-decimal" : "list-disc"} space-y-1 pl-5 marker:text-[#9c90ff]`} key={index}>
-        {block.items.map((item, itemIndex) => <li key={itemIndex}>{renderInline(item)}</li>)}
-      </List>;
-    })}
-  </div>;
+      return (
+        <List className={cn("space-y-1.5 pl-5 marker:text-subtle-foreground", block.ordered ? "list-decimal marker:tabular-nums" : "list-disc", nested && "mt-1.5")} start={block.ordered ? block.start : undefined}>
+          {block.items.map((item, index) => (
+            <li className="pl-1" key={index}>
+              {renderInline(item.text)}
+              {item.children.map((child, childIndex) => <Block block={child} key={childIndex} nested renderInline={renderInline} />)}
+            </li>
+          ))}
+        </List>
+      );
+    }
+  }
+}
+
+export function AssistantMarkdown({ text, className, ...citations }: { text: string; className?: string } & CitationOptions) {
+  const renderInline = createInlineRenderer(text, citations);
+  return (
+    <div className={cn("space-y-3 text-15 leading-[1.65] text-foreground wrap-break-word", className)}>
+      {parseMarkdownBlocks(text).map((block, index) => <Block block={block} key={index} renderInline={renderInline} />)}
+    </div>
+  );
 }
