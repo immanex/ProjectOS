@@ -1,6 +1,6 @@
 import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
 import { authorizeProjectAdmin, getNotionContext, notionPostWithContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
-import { buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, NotionApiError, validateFieldMapping, type NotionFieldMapping } from "../_shared/notion.ts";
+import { buildNotionPageCreate, buildNotionPageUpdate, getNotionProperties, mapNotionPage, NotionApiError, validateFieldMapping, withMappedPropertyFilters, type NotionFieldMapping } from "../_shared/notion.ts";
 
 type NotionPage = { id?: string; last_edited_time?: string };
 type PageResult<T> = { results?: T[]; has_more?: boolean; next_cursor?: string | null };
@@ -52,14 +52,21 @@ Deno.serve(async (request) => {
     const source = await notionRequestWithContext<unknown>(context, `data_sources/${encodeURIComponent(mapping.external_source_id)}`);
     const properties = getNotionProperties(source);
     const fieldMapping = mapping.field_mapping as NotionFieldMapping;
-    if (!validateFieldMapping(fieldMapping, properties)) return jsonResponse(request, { error: "MAPPING_REQUIRES_REVIEW" }, 409);
+    if (!validateFieldMapping(fieldMapping, properties)) {
+      console.error("notion-sync: MAPPING_REQUIRES_REVIEW");
+      return jsonResponse(request, { error: "MAPPING_REQUIRES_REVIEW" }, 409);
+    }
 
     const pages: NotionPage[] = [];
     let cursor: string | null = null;
     let pageCount = 0;
+    const queryPath = withMappedPropertyFilters(
+      `data_sources/${encodeURIComponent(mapping.external_source_id)}/query`,
+      fieldMapping,
+    );
     do {
       const result: PageResult<NotionPage> = await notionPostWithContext<PageResult<NotionPage>>(context,
-        `data_sources/${encodeURIComponent(mapping.external_source_id)}/query`,
+        queryPath,
         { page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) },
       );
       if (!Array.isArray(result.results)) throw new NotionApiError("PROVIDER_INVALID_RESPONSE", 502);
@@ -72,7 +79,12 @@ Deno.serve(async (request) => {
     if (cursor) throw new Error("PAGINATION_INCOMPLETE");
 
     const records = pages.map((page) => mapNotionPage(page, fieldMapping));
-    if (records.some((record) => record === null)) return jsonResponse(request, { error: "UNSUPPORTED_OR_INVALID_TASK_VALUES" }, 409);
+    if (records.some((record) => record === null)) {
+      console.error("notion-sync: UNSUPPORTED_OR_INVALID_TASK_VALUES", {
+        invalidRecordCount: records.filter((record) => record === null).length,
+      });
+      return jsonResponse(request, { error: "UNSUPPORTED_OR_INVALID_TASK_VALUES" }, 409);
+    }
     const { data: existingTasks, error: existingError } = await authorized.client.from("tasks")
       .select("external_record_id")
       .eq("project_integration_id", mapping.id)
@@ -199,6 +211,7 @@ Deno.serve(async (request) => {
     } });
   } catch (error) {
     const code = safeError(error);
+    console.error("notion-sync: sync failed", code);
     if (code === "PROVIDER_ACCESS_REVOKED") await markConnectionRevoked(context);
     return jsonResponse(request, { error: code }, code === "PAGINATION_INCOMPLETE" ? 409 : 502);
   }

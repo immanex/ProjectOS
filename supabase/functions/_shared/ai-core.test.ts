@@ -1,5 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { buildBoundedQuestionContext, eventFrame, parseAIProposals, parseSseDataFrame, type AIContextRecord, type AIExtractionMessage } from "./ai-core.ts";
+import { buildAIProviderRequest, isAIReasoningEffort, resolveAIReasoningEffort } from "./ai-provider.ts";
+
+describe("AI provider chat requests", () => {
+  const provider = {
+    apiKey: "unit-test-key",
+    endpoint: "https://example.openai.azure.com/openai/v1/chat/completions",
+    model: "gpt-5.4-mini",
+    maxOutputTokens: 1_200,
+    reasoningEffort: "medium" as const,
+  };
+  const messages = [
+    { role: "system" as const, content: "Answer safely." },
+    { role: "user" as const, content: "What is the project status?" },
+  ];
+
+  it("builds an Azure authenticated streaming request with GPT-5 reasoning settings", () => {
+    const request = buildAIProviderRequest(provider, messages, { stream: true });
+    const body = JSON.parse(request.body) as Record<string, unknown>;
+
+    expect(request.headers).toEqual({
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "api-key": "unit-test-key",
+    });
+    expect(body).toMatchObject({
+      model: "gpt-5.4-mini",
+      stream: true,
+      max_completion_tokens: 1_200,
+      reasoning_effort: "medium",
+      messages,
+    });
+    expect(body).not.toHaveProperty("max_tokens");
+    expect(body).not.toHaveProperty("temperature");
+    expect(body).not.toHaveProperty("top_p");
+    expect(body).not.toHaveProperty("response_format");
+  });
+
+  it("builds a non-streaming JSON mode extraction request", () => {
+    const request = buildAIProviderRequest(provider, messages, { stream: false, jsonMode: true });
+    const body = JSON.parse(request.body) as Record<string, unknown>;
+
+    expect(request.headers.Accept).toBe("application/json");
+    expect(body).toMatchObject({
+      stream: false,
+      max_completion_tokens: 1_200,
+      reasoning_effort: "medium",
+      response_format: { type: "json_object" },
+    });
+    expect(body).not.toHaveProperty("max_tokens");
+    expect(body).not.toHaveProperty("temperature");
+    expect(body).not.toHaveProperty("top_p");
+  });
+
+  it("preserves Bearer API key auth for non-Azure OpenAI-compatible endpoints", () => {
+    const request = buildAIProviderRequest({
+      ...provider,
+      endpoint: "https://api.openai.com/v1/chat/completions",
+    }, messages, { stream: true });
+
+    expect(request.headers.Authorization).toBe("Bearer unit-test-key");
+    expect(request.headers).not.toHaveProperty("api-key");
+  });
+
+  it("accepts GPT-5.4 reasoning levels and rejects unsupported levels", () => {
+    expect(["none", "low", "medium", "high", "xhigh"].every(isAIReasoningEffort)).toBe(true);
+    expect(isAIReasoningEffort("minimal")).toBe(false);
+    expect(isAIReasoningEffort("max")).toBe(false);
+  });
+
+  it("defaults GPT-5.4 deployments to medium effort and validates configured overrides", () => {
+    expect(resolveAIReasoningEffort("gpt-5.4-mini")).toBe("medium");
+    expect(resolveAIReasoningEffort("gpt-5.4-mini", "XHIGH")).toBe("xhigh");
+    expect(resolveAIReasoningEffort("gpt-4.1")).toBeUndefined();
+    expect(resolveAIReasoningEffort("gpt-5.4-mini", "minimal")).toBeNull();
+  });
+});
 
 const records: AIContextRecord[] = [
   { id: "message-1", type: "message", title: "Message 1", excerpt: "The release is blocked by a missing privacy review.", created_at: "2026-12-01T10:00:00Z" },

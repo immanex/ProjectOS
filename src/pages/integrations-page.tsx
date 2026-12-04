@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown, LoaderCircle, Plug, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
+﻿import { useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, BookOpen, Check, ChevronDown, LoaderCircle, Plug, RefreshCw, Unplug } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getSupabaseClient } from "@/lib/supabase";
+import { useAuth } from "@/auth/auth-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
 type Connection = {
@@ -13,7 +14,22 @@ type Connection = {
   connected_at: string | null;
   last_sync_at: string | null;
   safe_error_code: string | null;
+  owner_user_id: string | null;
+  connection_scope: "personal" | "shared";
 };
+type KnowledgeResource = {
+  id: string;
+  providerResourceId: string;
+  kind: "page" | "data_source";
+  title: string;
+  databaseTitle?: string;
+  url: string | null;
+  parentDataSourceId?: string | null;
+  status: string;
+  indexStatus: string;
+  lastIndexedAt: string | null;
+};
+type KnowledgeGrant = { resource_id: string; audience: "workspace" | "project"; project_id: string | null; created_at: string };
 type NotionProperty = { id: string; name: string; type: string };
 type NotionSource = { id: string; name: string; databaseId: string; databaseName: string; properties: NotionProperty[] };
 type ProjectMapping = {
@@ -49,18 +65,84 @@ const mappingFields: { key: FieldName; label: string; types: string[]; required?
   { key: "sync_marker", label: "Write-back marker (needed to create local tasks in Notion)", types: ["rich_text"] },
 ];
 
+async function getFunctionErrorCode(error: unknown, data: unknown) {
+  const responseData = data && typeof data === "object" ? data as { error?: unknown } : null;
+  if (typeof responseData?.error === "string") return responseData.error;
+
+  const context = error && typeof error === "object"
+    ? (error as { context?: unknown }).context
+    : null;
+  if (context instanceof Response) {
+    try {
+      const responseBody = await context.clone().json() as { error?: unknown };
+      if (typeof responseBody.error === "string") return responseBody.error;
+    } catch {
+      // Keep a safe generic code when the function response is not JSON.
+    }
+  }
+
+  return undefined;
+}
+
+function mappingSaveErrorMessage(code: string) {
+  switch (code) {
+    case "INVALID_PROPERTY_MAPPING":
+      return "The Notion source schema changed, so one or more selected properties are no longer valid. Reload the properties and review the mapping.";
+    case "PROVIDER_RESOURCE_MISSING":
+      return "The Notion data source is unavailable. Check that it still exists and is shared with this connection.";
+    case "PROVIDER_PERMISSION_DENIED":
+      return "This Notion connection no longer has access to the data source. Update its sharing permissions and try again.";
+    case "PROVIDER_ACCESS_REVOKED":
+      return "Notion authorization expired or was revoked. Reconnect Notion, then reload the source properties.";
+    case "PROVIDER_RATE_LIMITED":
+      return "Notion is temporarily rate limiting requests. Wait briefly, then reload the source properties and retry.";
+    case "PROVIDER_UNAVAILABLE":
+      return "Notion is temporarily unavailable. Wait a moment, then retry.";
+    case "MAPPING_NOT_AUTHORIZED":
+      return "Your workspace permissions or connection changed. Refresh the page and confirm you can manage integrations.";
+    case "WRITE_RATE_LIMITED":
+      return "Too many changes were made in a short time. Wait a minute, then try saving again.";
+    default:
+      return "The mapping could not be saved. Check the connection and try again.";
+  }
+}
+
+function syncErrorMessage(code: string) {
+  switch (code) {
+    case "MAPPING_REQUIRES_REVIEW":
+      return "The Notion source properties changed. Reload the source properties, review the mapping, then save it again.";
+    case "UNSUPPORTED_OR_INVALID_TASK_VALUES":
+      return "At least one Notion row has a blank or overlong title, or a status/priority value Project OS cannot map. Review those rows and retry.";
+    case "PAGINATION_INCOMPLETE":
+      return "Notion returned an incomplete page list. No records were marked missing; retry the sync.";
+    case "PROVIDER_ACCESS_REVOKED":
+      return "Notion authorization expired or was revoked. Reconnect Notion, then retry the sync.";
+    case "PROVIDER_PERMISSION_DENIED":
+      return "The Notion connection no longer has access to this data source. Update its sharing permissions and retry.";
+    case "PROVIDER_RESOURCE_MISSING":
+      return "The Notion data source or one of its pages is no longer available. Confirm it is shared with the connection and retry.";
+    case "PROVIDER_RATE_LIMITED":
+      return "Notion is temporarily rate limiting requests. Wait briefly, then retry the sync.";
+    case "PROVIDER_UNAVAILABLE":
+      return "Notion is temporarily unavailable. Wait a moment, then retry the sync.";
+    default:
+      return "The sync could not complete. No records were marked missing unless a complete query was received.";
+  }
+}
+
 const panelClass = "overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]";
 const buttonClass = "inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-3.5 py-2.5 text-xs font-bold text-white transition hover:bg-[#897afb] disabled:cursor-not-allowed disabled:opacity-50";
 const selectClass = "mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] outline-none focus:border-[#8b77ff]";
 
 export default function IntegrationsPage() {
   const { workspace, workspaceId, role, projects } = useWorkspace();
+  const { user } = useAuth();
   const canManage = role === "owner" || role === "admin";
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
   const [notice, setNotice] = useState(() => (location.state as { notionConnected?: boolean } | null)?.notionConnected
-    ? "Notion connected. Select a project and data source to set up task synchronization."
+    ? "Notion connected. Choose pages under Connect knowledge to make their content available to AI. Task synchronization is optional."
     : "");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [selectedConnectionId, setSelectedConnectionId] = useState("");
@@ -68,6 +150,16 @@ export default function IntegrationsPage() {
   const [fieldMapping, setFieldMapping] = useState<Partial<Record<FieldName, string>>>({});
   const [syncMessage, setSyncMessage] = useState<Record<string, string>>({});
   const [createReviewItems, setCreateReviewItems] = useState<Record<string, CreateReviewItem[]>>({});
+  const [knowledgeConnectionId, setKnowledgeConnectionId] = useState("");
+  const [knowledgeSearch, setKnowledgeSearch] = useState("");
+  const [searchedKnowledge, setSearchedKnowledge] = useState("");
+  const [knowledgeItems, setKnowledgeItems] = useState<KnowledgeResource[]>([]);
+  const [searchCursors, setSearchCursors] = useState<{ pages?: string | null; dataSources?: string | null }>({});
+  const [browsingDataSource, setBrowsingDataSource] = useState<{ id: string; title: string } | null>(null);
+  const [browseCursor, setBrowseCursor] = useState<string | null>(null);
+  const [selectedKnowledgeResource, setSelectedKnowledgeResource] = useState<KnowledgeResource | null>(null);
+  const [knowledgeAudience, setKnowledgeAudience] = useState<"" | "private" | "workspace" | "project">("");
+  const [knowledgeProjectId, setKnowledgeProjectId] = useState("");
 
   useEffect(() => {
     const routeState = location.state as { notionConnected?: boolean } | null;
@@ -81,10 +173,10 @@ export default function IntegrationsPage() {
 
   const connectionsQuery = useQuery({
     queryKey: ["integration-connections", workspaceId],
-    enabled: Boolean(workspaceId && canManage),
+    enabled: Boolean(workspaceId && role),
     queryFn: async () => {
       const { data, error } = await getSupabaseClient().from("integration_connections")
-        .select("id, provider, account_name, status, connected_at, last_sync_at, safe_error_code")
+        .select("id, provider, account_name, status, connected_at, last_sync_at, safe_error_code, owner_user_id, connection_scope")
         .eq("workspace_id", workspaceId!)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -122,6 +214,14 @@ export default function IntegrationsPage() {
   });
 
   const connectedNotion = (connectionsQuery.data ?? []).filter((connection) => connection.provider === "notion" && connection.status === "connected");
+  const isConnectionManager = (connection: Connection) => connection.connection_scope === "personal"
+    ? connection.owner_user_id === user?.id
+    : role === "owner" || role === "admin";
+  const knowledgeConnections = connectedNotion.filter(isConnectionManager);
+  const canConnect = Boolean(workspaceId && role);
+  const activeKnowledgeConnectionId = knowledgeConnections.some((item) => item.id === knowledgeConnectionId)
+    ? knowledgeConnectionId
+    : knowledgeConnections[0]?.id ?? "";
   const sourcesQuery = useQuery({
     queryKey: ["notion-data-sources", workspaceId, effectiveProjectId, selectedConnectionId],
     enabled: Boolean(canManage && workspaceId && effectiveProjectId && selectedConnectionId),
@@ -134,6 +234,34 @@ export default function IntegrationsPage() {
     },
   });
 
+  const knowledgeResourcesQuery = useQuery({
+    queryKey: ["knowledge-resources", workspaceId],
+    enabled: Boolean(workspaceId && role),
+    queryFn: async () => {
+      const { data, error } = await getSupabaseClient().from("integration_resources")
+        .select("id, connection_id, display_name, resource_kind, status, index_status, last_indexed_at, safe_index_error_code, canonical_url")
+        .eq("workspace_id", workspaceId!)
+        .eq("resource_kind", "notion_page")
+        .order("updated_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const managedResourceIds = (knowledgeResourcesQuery.data ?? []).map((item) => item.id);
+  const knowledgeGrantsQuery = useQuery({
+    queryKey: ["knowledge-resource-grants", managedResourceIds.join(",")],
+    enabled: managedResourceIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await getSupabaseClient().from("integration_resource_grants")
+        .select("resource_id, audience, project_id, created_at")
+        .in("resource_id", managedResourceIds);
+      if (error) throw error;
+      return data as KnowledgeGrant[];
+    },
+  });
+
   const connectMutation = useMutation({
     mutationFn: async () => {
       const { data, error } = await getSupabaseClient().functions.invoke("notion-oauth-start", { body: { workspaceId } });
@@ -141,6 +269,135 @@ export default function IntegrationsPage() {
       return data.authorizationUrl as string;
     },
     onSuccess: (authorizationUrl) => window.location.assign(authorizationUrl),
+  });
+
+  const scopeMutation = useMutation({
+    mutationFn: async ({ connectionId, scope }: { connectionId: string; scope: "personal" | "shared" }) => {
+      const { error } = await getSupabaseClient().rpc("set_integration_connection_scope", {
+        p_connection_id: connectionId,
+        p_scope: scope,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setNotice("Connection access changed. Resource shares were cleared and need fresh approval.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["integration-connections", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resource-grants"] }),
+      ]);
+    },
+  });
+
+  const searchKnowledgeMutation = useMutation({
+    mutationFn: async ({ query, cursors, append }: { query: string; cursors?: { pages?: string | null; dataSources?: string | null }; append?: boolean }) => {
+      if (!workspaceId || !activeKnowledgeConnectionId) throw new Error("CONNECTION_REQUIRED");
+      const { data, error } = await getSupabaseClient().functions.invoke("notion-knowledge-resources", {
+        body: { workspaceId, connectionId: activeKnowledgeConnectionId, action: "search", query, cursors },
+      });
+      if (error || !data || data.error) throw new Error(String(data?.error ?? "RESOURCE_SEARCH_FAILED"));
+      return { data: data as { items: KnowledgeResource[]; nextCursors: { pages: string | null; dataSources: string | null } }, append: Boolean(append), query };
+    },
+    onSuccess: ({ data, append, query }) => {
+      setSearchedKnowledge(query);
+      setSearchCursors(data.nextCursors);
+      setKnowledgeItems((current) => {
+        const next = append ? [...current, ...data.items] : data.items;
+        return [...new Map(next.map((item) => [`${item.kind}:${item.providerResourceId}`, item])).values()];
+      });
+    },
+  });
+
+  const browseKnowledgeMutation = useMutation({
+    mutationFn: async ({ dataSourceId, cursor, append }: { dataSourceId: string; cursor?: string | null; append?: boolean }) => {
+      if (!workspaceId || !activeKnowledgeConnectionId) throw new Error("CONNECTION_REQUIRED");
+      const { data, error } = await getSupabaseClient().functions.invoke("notion-knowledge-resources", {
+        body: { workspaceId, connectionId: activeKnowledgeConnectionId, action: "browse", dataSourceId, ...(cursor ? { cursor } : {}) },
+      });
+      if (error || !data || data.error) throw new Error(String(data?.error ?? "DATABASE_BROWSE_FAILED"));
+      return { data: data as { items: KnowledgeResource[]; nextCursor: string | null }, append: Boolean(append) };
+    },
+    onSuccess: ({ data, append }) => {
+      setBrowseCursor(data.nextCursor);
+      setKnowledgeItems((current) => {
+        const base = append ? current : current.filter((item) => item.kind === "data_source");
+        return [...new Map([...base, ...data.items].map((item) => [`${item.kind}:${item.providerResourceId}`, item])).values()];
+      });
+    },
+  });
+
+  const indexKnowledgeMutation = useMutation({
+    mutationFn: async () => {
+      if (!workspaceId || !selectedKnowledgeResource || selectedKnowledgeResource.kind !== "page") throw new Error("PAGE_REQUIRED");
+      const connection = knowledgeConnections.find((item) => item.id === activeKnowledgeConnectionId);
+      if (!connection) throw new Error("CONNECTION_REQUIRED");
+      if (selectedKnowledgeResource.status !== "available") {
+        const { error } = await getSupabaseClient().rpc("restore_integration_resource", { p_resource_id: selectedKnowledgeResource.id });
+        if (error) throw new Error("RESOURCE_REAUTHORIZATION_FAILED");
+      }
+      if (knowledgeAudience === "workspace" || knowledgeAudience === "project") {
+        const projectId = knowledgeAudience === "project" ? knowledgeProjectId : null;
+        if (knowledgeAudience === "project" && !projectId) throw new Error("PROJECT_REQUIRED");
+        const { error } = await getSupabaseClient().rpc("grant_integration_resource_access", {
+          p_resource_id: selectedKnowledgeResource.id,
+          p_audience: knowledgeAudience,
+          p_project_id: projectId,
+        });
+        if (error) throw new Error("RESOURCE_SHARE_FAILED");
+      }
+      const { data, error } = await getSupabaseClient().functions.invoke("notion-knowledge-ingest", {
+        body: { workspaceId, resourceId: selectedKnowledgeResource.id },
+      });
+      if (error || !data || data.error) throw new Error(String(data?.error ?? "KNOWLEDGE_INDEX_FAILED"));
+      return { resource: selectedKnowledgeResource, data: data as { status: string; chunks?: number } };
+    },
+    onSuccess: async ({ resource, data }) => {
+      setNotice(data.status === "indexed" ? `Indexed “${resource.title}” for Knowledge and AI search.` : `Indexing started for “${resource.title}”.`);
+      setKnowledgeItems((current) => current.map((item) => item.id === resource.id ? { ...item, status: "available", indexStatus: data.status === "indexed" ? "indexed" : "indexing" } : item));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resource-grants"] }),
+      ]);
+    },
+  });
+
+  const revokeKnowledgeAccessMutation = useMutation({
+    mutationFn: async ({ resourceId, projectId, audience }: {
+      resourceId: string;
+      projectId: string | null;
+      audience: KnowledgeGrant["audience"] | null;
+    }) => {
+      const { error } = await getSupabaseClient().rpc("revoke_integration_resource_access", {
+        p_resource_id: resourceId,
+        p_project_id: projectId,
+        p_audience: audience,
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setNotice("Shared access was revoked. Indexed content with no remaining audience was deleted.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resource-grants"] }),
+      ]);
+    },
+  });
+
+  const removeKnowledgeResourceMutation = useMutation({
+    mutationFn: async (resourceId: string) => {
+      const { error } = await getSupabaseClient().rpc("revoke_integration_resource", {
+        p_resource_id: resourceId,
+        p_status: "revoked",
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setNotice("The source was revoked and its indexed content was deleted.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resource-grants"] }),
+      ]);
+    },
   });
 
   const disconnectMutation = useMutation({
@@ -151,8 +408,8 @@ export default function IntegrationsPage() {
     },
     onSuccess: async (data) => {
       setNotice(data.remoteRevoked
-        ? "Notion was disconnected and remote authorization was revoked. Imported tasks remain in their projects."
-        : "Notion was disconnected locally. Remote authorization could not be confirmed; imported tasks remain in their projects.");
+        ? "Notion was disconnected and remote authorization was revoked. Imported tasks are preserved and hidden until you reconnect."
+        : "Notion was disconnected locally. Remote authorization could not be confirmed; imported tasks are preserved and hidden until you reconnect.");
       setSelectedConnectionId("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["integration-connections", workspaceId] }),
@@ -167,7 +424,10 @@ export default function IntegrationsPage() {
       const { data, error } = await getSupabaseClient().functions.invoke("notion-map-source", {
         body: { workspaceId, projectId: effectiveProjectId, connectionId: selectedConnectionId, dataSourceId: selectedSourceId, fieldMapping },
       });
-      if (error || !data || data.error || !data.projectIntegrationId) throw new Error("MAPPING_SAVE_FAILED");
+      if (error || !data || data.error || !data.projectIntegrationId) {
+        const code = await getFunctionErrorCode(error, data);
+        throw new Error(code ?? "MAPPING_SAVE_FAILED");
+      }
       return data.projectIntegrationId as string;
     },
     onSuccess: async () => {
@@ -181,7 +441,10 @@ export default function IntegrationsPage() {
       const { data, error } = await getSupabaseClient().functions.invoke("notion-sync", {
         body: { workspaceId, projectId, projectIntegrationId },
       });
-      if (error || !data || data.error) throw new Error(data?.error ? String(data.error) : "SYNC_FAILED");
+      if (error || !data || data.error) {
+        const code = await getFunctionErrorCode(error, data);
+        throw new Error(code ?? "SYNC_FAILED");
+      }
       return { projectIntegrationId, data };
     },
     onSuccess: async ({ projectIntegrationId, data }) => {
@@ -202,7 +465,7 @@ export default function IntegrationsPage() {
       setCreateReviewItems((current) => ({ ...current, [variables.projectIntegrationId]: [] }));
       setSyncMessage((current) => ({
         ...current,
-        [variables.projectIntegrationId]: `Sync did not finish: ${error.message.replaceAll("_", " ").toLocaleLowerCase()}. No pages were marked missing unless a complete query was received.`,
+        [variables.projectIntegrationId]: syncErrorMessage(error.message),
       }));
     },
   });
@@ -262,60 +525,149 @@ export default function IntegrationsPage() {
   const projectName = (projectId: string) => projects.find((project) => project.id === projectId)?.name ?? "Project";
 
   function chooseSource(value: string) {
+    saveMappingMutation.reset();
     setSelectedSourceId(value);
     setFieldMapping({});
     setNotice("");
   }
+
+  async function reloadSourceProperties() {
+    saveMappingMutation.reset();
+    const result = await sourcesQuery.refetch();
+    if (result.isError || !result.data) {
+      setNotice("Notion properties could not be reloaded. Check the connection and try again.");
+      return;
+    }
+
+    const refreshedSource = result.data.find((source) => source.id === selectedSourceId);
+    if (!refreshedSource) {
+      setSelectedSourceId("");
+      setFieldMapping({});
+      setNotice("The selected Notion data source is no longer available. Choose a data source again.");
+      return;
+    }
+
+    const refreshedMapping: Partial<Record<FieldName, string>> = {};
+    const usedPropertyIds = new Set<string>();
+    for (const field of mappingFields) {
+      const propertyId = fieldMapping[field.key];
+      const property = refreshedSource.properties.find((item) => item.id === propertyId);
+      if (propertyId && property && field.types.includes(property.type) && !usedPropertyIds.has(propertyId)) {
+        refreshedMapping[field.key] = propertyId;
+        usedPropertyIds.add(propertyId);
+      }
+    }
+    setFieldMapping(refreshedMapping);
+    setNotice("Notion properties reloaded. Review the selected properties and save the mapping again.");
+  }
+
+  const saveMappingErrorCode = saveMappingMutation.error instanceof Error
+    ? saveMappingMutation.error.message
+    : "MAPPING_SAVE_FAILED";
+  const saveMappingErrorText = mappingSaveErrorMessage(saveMappingErrorCode);
 
   return (
     <div className="mx-auto max-w-5xl">
       <section className="mb-7">
         <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">Connected workspace</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">Integrations</h1>
-        <p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Connect Notion to import mapped task data and sync approved local changes for {workspace?.name ?? "this workspace"}.</p>
+        <p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Connect Notion, choose documents for Knowledge, and optionally sync project tasks for {workspace?.name ?? "this workspace"}.</p>
       </section>
       {notice && <p className="mb-5 rounded-lg border border-[#294f48] bg-[#142b2a] px-4 py-3 text-sm text-[#a6e4d1]" role="status">{notice}</p>}
-      {!canManage && <div className="mb-5 flex gap-3 rounded-xl border border-[#35445c] bg-[#172137] p-4 text-xs leading-5 text-[#aebbd2]"><ShieldCheck className="shrink-0 text-[#9c8dff]" size={17} /><p>Only workspace owners and admins can view or manage integration connections.</p></div>}
+
 
       <section className={`${panelClass} mb-6`}>
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#27344a] px-5 py-4">
-          <div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-[#29264c] text-[#aba2ff]"><Plug size={17} /></span><div><h2 className="text-sm font-bold text-[#eff4ff]">Workspace connections</h2><p className="mt-1 text-xs text-[#8190a9]">OAuth tokens are encrypted and remain server-side.</p></div></div>
-          {canManage && <button className={buttonClass} disabled={connectMutation.isPending || !workspaceId} onClick={() => { setNotice(""); connectMutation.mutate(); }} type="button"><ArrowUpRight size={15} />{connectMutation.isPending ? "Starting…" : "Connect Notion"}</button>}
+          <div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-[#29264c] text-[#aba2ff]"><Plug size={17} /></span><div><h2 className="text-sm font-bold text-[#eff4ff]">Connections</h2><p className="mt-1 text-xs text-[#8190a9]">Personal connections stay private until you choose an audience for a resource.</p></div></div>
+          {canConnect && <button className={buttonClass} disabled={connectMutation.isPending || !workspaceId} onClick={() => { setNotice(""); connectMutation.mutate(); }} type="button"><ArrowUpRight size={15} />{connectMutation.isPending ? "Starting…" : "Connect Notion"}</button>}
         </header>
         <div className="p-5">
-          {!canManage && <p className="text-sm text-[#8c9ab2]">Connection details are not available for your workspace role.</p>}
-          {canManage && connectionsQuery.isLoading && <p className="text-sm text-[#8c9ab2]" role="status">Loading connections…</p>}
-          {canManage && connectionsQuery.isError && <p className="text-sm text-[#ffb9c6]" role="alert">Connections couldn't load. <button className="font-bold underline" onClick={() => void connectionsQuery.refetch()} type="button">Retry</button></p>}
+
+          {connectionsQuery.isLoading && <p className="text-sm text-[#8c9ab2]" role="status">Loading connections…</p>}
+          {connectionsQuery.isError && <p className="text-sm text-[#ffb9c6]" role="alert">Connections couldn't load. <button className="font-bold underline" onClick={() => void connectionsQuery.refetch()} type="button">Retry</button></p>}
           {connectMutation.isError && <p className="mt-3 text-sm text-[#ffb9c6]" role="alert">Notion authorization could not start. Check the integration configuration and try again.</p>}
           {disconnectMutation.isError && <p className="mt-3 text-sm text-[#ffb9c6]" role="alert">The Notion connection could not be removed.</p>}
-          {canManage && !connectionsQuery.isLoading && !connectionsQuery.isError && (connectionsQuery.data?.length ?? 0) === 0 && <div className="rounded-lg border border-dashed border-[#34435d] py-10 text-center"><Plug className="mx-auto text-[#8e80e9]" size={23} /><p className="mt-3 text-sm font-semibold text-white">No integrations connected</p><p className="mt-1 text-xs text-[#8c9ab2]">Connect a Notion workspace to choose its data sources.</p></div>}
-          {canManage && connectionsQuery.data?.map((connection) => (
+          {!connectionsQuery.isLoading && !connectionsQuery.isError && (connectionsQuery.data?.length ?? 0) === 0 && <div className="rounded-lg border border-dashed border-[#34435d] py-10 text-center"><Plug className="mx-auto text-[#8e80e9]" size={23} /><p className="mt-3 text-sm font-semibold text-white">No integrations connected</p><p className="mt-1 text-xs text-[#8c9ab2]">Connect a Notion workspace to browse pages and databases.</p></div>}
+          {connectionsQuery.data?.map((connection) => (
             <article className="flex flex-wrap items-center justify-between gap-4 border-b border-[#263246] py-4 last:border-0" key={connection.id}>
-              <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold capitalize text-white">{connection.provider}</p>{connection.account_name && <p className="truncate text-sm text-[#b9c5d8]">{connection.account_name}</p>}<span className={`rounded-full px-2.5 py-1 text-[10px] font-bold capitalize ${connection.status === "connected" ? "bg-[#183c37] text-[#8bd8c7]" : connection.status === "error" ? "bg-[#482834] text-[#ffb9c6]" : "bg-[#303846] text-[#abb5c6]"}`}>{connection.status}</span></div><p className="mt-1 text-xs text-[#8190a9]">{connection.last_sync_at ? `Last sync ${new Date(connection.last_sync_at).toLocaleString()}` : "No completed sync yet"}{connection.safe_error_code ? ` · ${connection.safe_error_code.replaceAll("_", " ")}` : ""}</p></div>
-              {connection.provider === "notion" && connection.status !== "disconnected" && <button className="inline-flex items-center gap-2 rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={disconnectMutation.isPending} onClick={() => disconnectMutation.mutate(connection.id)} type="button"><Unplug size={14} />Disconnect</button>}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold capitalize text-white">{connection.provider}</p>{connection.account_name && <p className="truncate text-sm text-[#b9c5d8]">{connection.account_name}</p>}<span className={`rounded-full px-2.5 py-1 text-[10px] font-bold capitalize ${connection.status === "connected" ? "bg-[#183c37] text-[#8bd8c7]" : connection.status === "error" ? "bg-[#482834] text-[#ffb9c6]" : "bg-[#303846] text-[#abb5c6]"}`}>{connection.status}</span><span className="rounded-full bg-[#202a42] px-2.5 py-1 text-[10px] font-bold capitalize text-[#bcc8df]">{connection.connection_scope}</span></div>
+                <p className="mt-1 text-xs text-[#8190a9]">{connection.connection_scope === "personal" ? connection.owner_user_id === user?.id ? "Connected by you" : "Personal connection" : "Shared with this workspace"}{connection.last_sync_at ? ` · Last sync ${new Date(connection.last_sync_at).toLocaleString()}` : ""}{connection.safe_error_code ? ` · ${connection.safe_error_code.replaceAll("_", " ")}` : ""}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">{connection.owner_user_id === user?.id && <select aria-label="Connection scope" className="rounded-lg border border-[#35445c] bg-[#0d1523] px-2.5 py-2 text-xs text-[#d6def0]" disabled={scopeMutation.isPending} value={connection.connection_scope} onChange={(event) => scopeMutation.mutate({ connectionId: connection.id, scope: event.target.value as "personal" | "shared" })}><option value="personal">Personal connection</option>{(role === "owner" || role === "admin") && <option value="shared">Shared connection</option>}</select>}{connection.provider === "notion" && connection.status !== "disconnected" && isConnectionManager(connection) && <button className="inline-flex items-center gap-2 rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={disconnectMutation.isPending} onClick={() => disconnectMutation.mutate(connection.id)} type="button"><Unplug size={14} />Disconnect</button>}</div>
             </article>
           ))}
         </div>
       </section>
 
+      <section className={`${panelClass} mb-6`}>
+        <header className="border-b border-[#27344a] px-5 py-4"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-lg bg-[#183c37] text-[#8bd8c7]"><BookOpen size={17} /></span><div><h2 className="text-sm font-bold text-[#eff4ff]">Connect knowledge</h2><p className="mt-1 text-xs text-[#8190a9]">Choose a page or browse a database, then set who can use it in AI answers.</p></div></div></header>
+        <div className="space-y-5 p-5">
+          {knowledgeConnections.length > 0 ? <>
+            <label className="block max-w-xl text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Knowledge Notion connection" className={selectClass} value={activeKnowledgeConnectionId} onChange={(event) => { setKnowledgeConnectionId(event.target.value); setKnowledgeItems([]); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); }}><option value="">Choose a connection</option>{knowledgeConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"} · {connection.connection_scope}</option>)}</select></label>
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); setSelectedKnowledgeResource(null); setBrowsingDataSource(null); setKnowledgeItems([]); setSearchCursors({}); searchKnowledgeMutation.mutate({ query: knowledgeSearch.trim() }); }}><label className="sr-only" htmlFor="knowledge-search">Search Notion pages and databases</label><input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id="knowledge-search" maxLength={200} onChange={(event) => setKnowledgeSearch(event.target.value)} placeholder="Search pages and databases" value={knowledgeSearch} /><button className={buttonClass} disabled={!activeKnowledgeConnectionId || searchKnowledgeMutation.isPending} type="submit">{searchKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{searchKnowledgeMutation.isPending ? "Searching…" : "Find resources"}</button></form>
+            {searchedKnowledge !== "" && <p className="text-xs text-[#8190a9]">Showing Notion matches for “{searchedKnowledge}”. Notion search returns matches, not a full workspace inventory.</p>}
+            {(searchKnowledgeMutation.isError || browseKnowledgeMutation.isError) && <p className="text-sm text-[#ffb9c6]" role="alert">Resource discovery failed. Confirm the page or database is shared with this connection and retry.</p>}
+            {knowledgeItems.length > 0 && <div className="divide-y divide-[#263246] rounded-lg border border-[#2c3a53] px-4">{knowledgeItems.map((item) => <article className="flex flex-wrap items-center justify-between gap-3 py-3" key={`${item.kind}:${item.providerResourceId}`}><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="mt-1 text-xs capitalize text-[#8190a9]">{item.kind === "data_source" ? `Database · ${item.databaseTitle ?? "Notion database"}` : `Page · ${item.indexStatus.replaceAll("_", " ")}`}</p></div>{item.kind === "data_source" ? <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41] disabled:opacity-50" disabled={browseKnowledgeMutation.isPending} onClick={() => { setBrowsingDataSource({ id: item.providerResourceId, title: item.title }); setSelectedKnowledgeResource(null); setBrowseCursor(null); browseKnowledgeMutation.mutate({ dataSourceId: item.providerResourceId }); }} type="button">Browse pages</button> : <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41]" onClick={() => { setSelectedKnowledgeResource(item); setKnowledgeAudience(""); }} type="button">Select page</button>}</article>)}</div>}
+            {(searchCursors.pages || searchCursors.dataSources) && !browsingDataSource && <button className="text-xs font-bold text-[#b9adff] underline disabled:opacity-50" disabled={searchKnowledgeMutation.isPending} onClick={() => searchKnowledgeMutation.mutate({ query: searchedKnowledge, cursors: searchCursors, append: true })} type="button">Load more matching resources</button>}
+            {browsingDataSource && <div className="rounded-lg border border-[#34435d] bg-[#0f1726] p-4"><div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-bold text-[#dce4f5]">Pages in {browsingDataSource.title}</p><button className="text-xs text-[#b9adff] underline" onClick={() => setBrowsingDataSource(null)} type="button">Back to search results</button></div>{browseCursor && <button className="text-xs font-bold text-[#b9adff] underline disabled:opacity-50" disabled={browseKnowledgeMutation.isPending} onClick={() => browseKnowledgeMutation.mutate({ dataSourceId: browsingDataSource.id, cursor: browseCursor, append: true })} type="button">Load more database pages</button>}</div>}
+            {selectedKnowledgeResource && <div className="rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4"><p className="text-sm font-bold text-white">Share “{selectedKnowledgeResource.title}”</p><p className="mt-1 text-xs leading-5 text-[#b8b4d7]">This choice controls Knowledge and AI retrieval. It does not enable Notion write-back or task synchronization.</p><label className="mt-3 block max-w-md text-xs font-semibold text-[#d5d0ee]">Who can use this page?<select aria-label="Knowledge audience" className={selectClass} value={knowledgeAudience} onChange={(event) => setKnowledgeAudience(event.target.value as typeof knowledgeAudience)}><option value="">Choose an audience</option>{knowledgeConnections.find((connection) => connection.id === activeKnowledgeConnectionId)?.connection_scope === "personal" && <option value="private">Only me</option>}<option value="workspace">Everyone in {workspace?.name ?? "this workspace"}</option><option value="project">A project</option></select></label>{knowledgeAudience === "project" && <label className="mt-3 block max-w-md text-xs font-semibold text-[#d5cfff]">Project<select aria-label="Knowledge project" className={selectClass} value={knowledgeProjectId} onChange={(event) => setKnowledgeProjectId(event.target.value)}><option value="">Choose a project</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>}{knowledgeAudience === "workspace" && <p className="mt-3 text-xs leading-5 text-[#e6dba5]">All current workspace members can ask the AI about this page. You can revoke access below.</p>}{indexKnowledgeMutation.isError && <p className="mt-3 text-xs text-[#ffb9c6]" role="alert">The page could not be shared or indexed. Confirm access and try again.</p>}<div className="mt-4 flex flex-wrap gap-2"><button className={buttonClass} disabled={!knowledgeAudience || knowledgeAudience === "project" && !knowledgeProjectId || indexKnowledgeMutation.isPending} onClick={() => indexKnowledgeMutation.mutate()} type="button">{indexKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{indexKnowledgeMutation.isPending ? "Indexing…" : selectedKnowledgeResource.indexStatus === "indexed" ? "Update index and save access" : "Save access and index page"}</button><button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3]" onClick={() => setSelectedKnowledgeResource(null)} type="button">Cancel</button></div></div>}
+          </> : <div className="rounded-lg border border-dashed border-[#34435d] p-5 text-sm text-[#8c9ab2]">Connect a personal Notion account to browse its pages. Shared connections are managed by workspace admins.</div>}
+        </div>
+      </section>
+
+      <section className={`${panelClass} mb-6`}>
+        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Knowledge access and indexing</h2><p className="mt-1 text-xs text-[#8190a9]">Revoking an audience hides its content immediately. Removing a source deletes its index.</p></header>
+        <div className="divide-y divide-[#263246] px-5">
+          {knowledgeResourcesQuery.isLoading && <p className="py-4 text-sm text-[#8c9ab2]" role="status">Loading knowledge sources…</p>}
+          {knowledgeResourcesQuery.isError && <p className="py-4 text-sm text-[#ffb9c6]" role="alert">Knowledge status could not load.</p>}
+          {(knowledgeResourcesQuery.data ?? []).map((resource) => {
+            const grants = (knowledgeGrantsQuery.data ?? []).filter((grant) => grant.resource_id === resource.id);
+            const connection = connectionsQuery.data?.find((item) => item.id === resource.connection_id);
+            const canManageResource = connection ? isConnectionManager(connection) : false;
+            return <article className="flex flex-wrap items-center justify-between gap-4 py-4" key={resource.id}>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">{resource.display_name}</p>
+                <p className="mt-1 text-xs text-[#8190a9]">{resource.index_status.replaceAll("_", " ")}{resource.last_indexed_at ? ` · Updated ${new Date(resource.last_indexed_at).toLocaleString()}` : ""}{resource.safe_index_error_code ? ` · ${resource.safe_index_error_code.replaceAll("_", " ")}` : ""}</p>
+                <p className="mt-1 text-xs text-[#9aaac5]">{canManageResource ? grants.length ? grants.map((grant) => grant.audience === "workspace" ? "Workspace" : projectName(grant.project_id!)).join(" · ") : "Private to connection owner" : "Authorized for your account"}</p>
+                {canManageResource && grants.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
+                  {grants.map((grant) => <button className="rounded-lg border border-[#4b3644] px-2.5 py-1.5 text-[10px] font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending} key={`${grant.audience}:${grant.project_id ?? "workspace"}`} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: grant.project_id, audience: grant.audience })} type="button">Revoke {grant.audience === "workspace" ? "workspace access" : `${projectName(grant.project_id!)} access`}</button>)}
+                </div>}
+              </div>
+              {canManageResource && <div className="flex flex-wrap gap-2">
+                <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={revokeKnowledgeAccessMutation.isPending || grants.length === 0} onClick={() => revokeKnowledgeAccessMutation.mutate({ resourceId: resource.id, projectId: null, audience: null })} type="button">Revoke all shares</button>
+                <button className="rounded-lg border border-[#4b3644] px-3 py-2 text-xs font-semibold text-[#f1c1cc] hover:bg-[#321e2a] disabled:opacity-50" disabled={removeKnowledgeResourceMutation.isPending || resource.status !== "available"} onClick={() => removeKnowledgeResourceMutation.mutate(resource.id)} type="button">Remove source</button>
+              </div>}
+            </article>;
+          })}
+          {!knowledgeResourcesQuery.isLoading && (knowledgeResourcesQuery.data?.length ?? 0) === 0 && <p className="py-8 text-center text-sm text-[#8c9ab2]">Selected and shared Notion pages will appear here.</p>}
+          {(revokeKnowledgeAccessMutation.isError || removeKnowledgeResourceMutation.isError) && <p className="py-3 text-sm text-[#ffb9c6]" role="alert">Access could not be changed. Refresh and try again.</p>}
+        </div>
+      </section>
+
+      {canManage && <details className={`${panelClass} mb-6`}>
+        <summary className="cursor-pointer px-5 py-4 text-sm font-bold text-[#eff4ff]">Advanced task synchronization (optional)</summary>
+        <div className="border-t border-[#27344a] p-5">
+        <p className="mb-4 text-xs leading-5 text-[#8190a9]">Task mapping is optional and separate from Knowledge sharing. It synchronizes selected Notion database rows with project tasks.</p>
       {canManage && <section className={`${panelClass} mb-6`}>
         <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Map a project task source</h2><p className="mt-1 text-xs leading-5 text-[#8190a9]">Choose properties by Notion property identity. Unsupported values will stop a sync before local records change.</p></header>
         <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <label className="block text-xs font-semibold text-[#b7c5d8]">Project<select aria-label="Project" className={selectClass} value={effectiveProjectId} onChange={(event) => { setSelectedProjectId(event.target.value); setSelectedSourceId(""); setFieldMapping({}); }}><option value="">Choose a project</option>{activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-          <label className="block text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Notion connection" className={selectClass} value={selectedConnectionId} onChange={(event) => { setSelectedConnectionId(event.target.value); setSelectedSourceId(""); setFieldMapping({}); }}><option value="">Choose a connection</option>{connectedNotion.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"}</option>)}</select></label>
-          <label className="block text-xs font-semibold text-[#b7c5d8] sm:col-span-2">Data source<select aria-label="Notion data source" className={selectClass} disabled={!selectedConnectionId || !effectiveProjectId || sourcesQuery.isLoading} value={selectedSourceId} onChange={(event) => chooseSource(event.target.value)}><option value="">{sourcesQuery.isLoading ? "Loading data sources…" : "Choose a data source"}</option>{sources.map((source) => <option key={source.id} value={source.id}>{source.databaseName} · {source.name}</option>)}</select></label>
-          {sourcesQuery.isError && <p className="sm:col-span-2 text-xs text-[#ffb9c6]" role="alert">Data sources couldn't load. Confirm the Notion connection has access to a database and retry by changing the connection.</p>}
+          <label className="block text-xs font-semibold text-[#b7c5d8]">Project<select aria-label="Project" className={selectClass} disabled={sourcesQuery.isFetching} value={effectiveProjectId} onChange={(event) => { saveMappingMutation.reset(); setSelectedProjectId(event.target.value); setSelectedSourceId(""); setFieldMapping({}); }}><option value="">Choose a project</option>{activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+          <label className="block text-xs font-semibold text-[#b7c5d8]">Notion connection<select aria-label="Notion connection" className={selectClass} disabled={sourcesQuery.isFetching} value={selectedConnectionId} onChange={(event) => { saveMappingMutation.reset(); setSelectedConnectionId(event.target.value); setSelectedSourceId(""); setFieldMapping({}); }}><option value="">Choose a connection</option>{connectedNotion.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name || "Notion workspace"}</option>)}</select></label>
+          <label className="block text-xs font-semibold text-[#b7c5d8] sm:col-span-2">Data source<select aria-label="Notion data source" className={selectClass} disabled={!selectedConnectionId || !effectiveProjectId || sourcesQuery.isLoading || sourcesQuery.isFetching} value={selectedSourceId} onChange={(event) => chooseSource(event.target.value)}><option value="">{sourcesQuery.isLoading ? "Loading data sources…" : "Choose a data source"}</option>{sources.map((source) => <option key={source.id} value={source.id}>{source.databaseName} · {source.name}</option>)}</select></label>
+          {selectedSourceValue && <div className="sm:col-span-2 -mt-2 flex justify-end"><button className="inline-flex items-center gap-2 rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41] disabled:opacity-50" disabled={sourcesQuery.isFetching} onClick={() => void reloadSourceProperties()} type="button">{sourcesQuery.isFetching ? <LoaderCircle className="animate-spin" size={14} /> : <RefreshCw size={14} />}{sourcesQuery.isFetching ? "Reloading properties…" : "Reload source properties"}</button></div>}
+          {sourcesQuery.isError && <p className="sm:col-span-2 text-xs text-[#ffb9c6]" role="alert">Data sources couldn't load. Confirm the Notion connection can access a database, then <button className="font-bold underline disabled:opacity-50" disabled={sourcesQuery.isFetching} onClick={() => void sourcesQuery.refetch()} type="button">retry</button>.</p>}
           {sources.length === 0 && sourcesQuery.isSuccess && <p className="sm:col-span-2 text-xs text-[#8190a9]">No accessible Notion data sources were found for this integration.</p>}
           {selectedSourceValue && <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
             {mappingFields.map((field) => {
               const current = fieldMapping[field.key] ?? "";
               const choices = propertyChoices.get(field.key) ?? [];
               const usedElsewhere = Object.entries(fieldMapping).filter(([key, value]) => key !== field.key && value).map(([, value]) => value);
-              return <label className="block text-xs font-semibold text-[#b7c5d8]" key={field.key}>{field.label}{field.required && <span className="ml-1 text-[#ffb9c6]">Required</span>}<span className="relative block"><select aria-label={`Notion property for ${field.label}`} className={selectClass} value={current} onChange={(event) => setFieldMapping((currentMapping) => ({ ...currentMapping, [field.key]: event.target.value || undefined }))}><option value="">{field.required ? "Choose a title property" : "Not mapped"}</option>{choices.map((property) => <option disabled={usedElsewhere.includes(property.id)} key={property.id} value={property.id}>{property.name} ({property.type})</option>)}</select><ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-5 text-[#8491a8]" size={14} /></span></label>;
+              return <label className="block text-xs font-semibold text-[#b7c5d8]" key={field.key}>{field.label}{field.required && <span className="ml-1 text-[#ffb9c6]">Required</span>}<span className="relative block"><select aria-label={`Notion property for ${field.label}`} className={selectClass} disabled={sourcesQuery.isFetching} value={current} onChange={(event) => setFieldMapping((currentMapping) => ({ ...currentMapping, [field.key]: event.target.value || undefined }))}><option value="">{field.required ? "Choose a title property" : "Not mapped"}</option>{choices.map((property) => <option disabled={usedElsewhere.includes(property.id)} key={property.id} value={property.id}>{property.name} ({property.type})</option>)}</select><ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-5 text-[#8491a8]" size={14} /></span></label>;
             })}
           </div>}
-          {saveMappingMutation.isError && <p className="sm:col-span-2 text-xs text-[#ffb9c6]" role="alert">The mapping could not be saved. The source schema may have changed; reload the data source and review the selected properties.</p>}
-          <div className="sm:col-span-2"><button className={buttonClass} disabled={!selectedSourceValue || !fieldMapping.title || saveMappingMutation.isPending} onClick={() => saveMappingMutation.mutate()} type="button"><Check size={15} />{saveMappingMutation.isPending ? "Saving mapping…" : "Save project mapping"}</button></div>
+          {saveMappingMutation.isError && <p className="sm:col-span-2 text-xs text-[#ffb9c6]" role="alert">{saveMappingErrorText}</p>}
+          <div className="sm:col-span-2"><button className={buttonClass} disabled={!selectedSourceValue || !fieldMapping.title || saveMappingMutation.isPending || sourcesQuery.isFetching} onClick={() => saveMappingMutation.mutate()} type="button"><Check size={15} />{saveMappingMutation.isPending ? "Saving mapping…" : "Save project mapping"}</button></div>
         </div>
       </section>}
 
@@ -350,6 +702,8 @@ export default function IntegrationsPage() {
           })}
         </div>
       </section>}
+        </div>
+      </details>}
     </div>
   );
 }

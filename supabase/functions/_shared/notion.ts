@@ -175,6 +175,14 @@ export function getNotionProperties(value: unknown): NotionProperty[] {
   });
 }
 
+export function withMappedPropertyFilters(path: string, mapping: NotionFieldMapping) {
+  const propertyIds = [...new Set(Object.values(mapping).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const query = new URLSearchParams();
+  for (const propertyId of propertyIds) query.append("filter_properties", propertyId);
+  const parameters = query.toString();
+  return parameters ? `${path}?${parameters}` : path;
+}
+
 function rawPropertyById(schema: unknown, propertyId: string) {
   if (!schema || typeof schema !== "object") return null;
   const properties = (schema as Record<string, unknown>).properties;

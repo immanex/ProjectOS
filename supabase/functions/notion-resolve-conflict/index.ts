@@ -1,6 +1,6 @@
 import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
 import { authorizeProjectAdmin, getNotionContext, notionRequestWithContext } from "../_shared/notion-auth.ts";
-import { getNotionProperties, mapNotionPage, NotionApiError, validateFieldMapping, type NotionFieldMapping } from "../_shared/notion.ts";
+import { getNotionProperties, mapNotionPage, NotionApiError, validateFieldMapping, withMappedPropertyFilters, type NotionFieldMapping } from "../_shared/notion.ts";
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return optionsResponse(request);
@@ -32,7 +32,8 @@ Deno.serve(async (request) => {
     const fieldMapping = mapping.field_mapping as NotionFieldMapping;
     const [schema, remotePage] = await Promise.all([
       notionRequestWithContext<unknown>(context, `data_sources/${encodeURIComponent(mapping.external_source_id)}`),
-      notionRequestWithContext<Record<string, unknown>>(context, `pages/${encodeURIComponent(task.external_record_id)}`),
+      notionRequestWithContext<Record<string, unknown>>(context,
+        withMappedPropertyFilters(`pages/${encodeURIComponent(task.external_record_id)}`, fieldMapping)),
     ]);
     if (!validateFieldMapping(fieldMapping, getNotionProperties(schema))) return jsonResponse(request, { error: "MAPPING_REQUIRES_REVIEW" }, 409);
     if (remotePage.archived === true || remotePage.in_trash === true) return jsonResponse(request, { error: "EXTERNAL_PAGE_REMOVED" }, 409);

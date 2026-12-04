@@ -1,5 +1,6 @@
 // deno-lint-ignore-file no-import-prefix
 import { createClient, type SupabaseClient, type User } from "npm:@supabase/supabase-js@2.120.0";
+import { resolveAIReasoningEffort, type AIReasoningEffort } from "./ai-provider.ts";
 
 export type AuthorizedRequest = { client: SupabaseClient; user: User };
 export type ProviderConfig = {
@@ -8,6 +9,7 @@ export type ProviderConfig = {
   model: string;
   maxInputBytes: number;
   maxOutputTokens: number;
+  reasoningEffort?: AIReasoningEffort;
 };
 
 function allowedOrigins() {
@@ -111,6 +113,8 @@ export function getProviderConfig(): ProviderConfig | null {
   const endpoint = Deno.env.get("AI_ENDPOINT_URL")?.trim();
   const model = Deno.env.get("AI_MODEL")?.trim();
   if (!apiKey || !endpoint || !model) return null;
+  const reasoningEffort = resolveAIReasoningEffort(model, Deno.env.get("AI_REASONING_EFFORT"));
+  if (reasoningEffort === null) return null;
   try {
     const parsed = new URL(endpoint);
     const localHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
@@ -128,6 +132,7 @@ export function getProviderConfig(): ProviderConfig | null {
     model,
     maxInputBytes: boundedInteger("AI_MAX_INPUT_BYTES", 32_000, 8_192, 65_536),
     maxOutputTokens: boundedInteger("AI_MAX_OUTPUT_TOKENS", 1_200, 256, 4_000),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody, isUuid } from "../_shared/ai.ts";
-import { authorizeWorkspaceAdmin, getNotionContext } from "../_shared/notion-auth.ts";
+import { authorizeWorkspaceMember, getNotionContext } from "../_shared/notion-auth.ts";
 
 async function revokeToken(accessToken: string) {
   const clientId = Deno.env.get("NOTION_CLIENT_ID")?.trim();
@@ -28,14 +28,18 @@ Deno.serve(async (request) => {
   if (!getCorsHeaders(request).allowed) return jsonResponse(request, { error: "FORBIDDEN" }, 403);
   const body = await readJsonBody(request, 4_000);
   if (!body || !isUuid(body.workspaceId) || !isUuid(body.connectionId)) return jsonResponse(request, { error: "INVALID_REQUEST" }, 400);
-  const authorized = await authorizeWorkspaceAdmin(request, body.workspaceId);
+  const authorized = await authorizeWorkspaceMember(request, body.workspaceId);
   if (!authorized) return jsonResponse(request, { error: "FORBIDDEN" }, 403);
   const { data: connection, error: connectionError } = await authorized.client.from("integration_connections")
-    .select("id, provider, status")
+    .select("id, provider, status, owner_user_id, connection_scope")
     .eq("id", body.connectionId)
     .eq("workspace_id", body.workspaceId)
     .maybeSingle();
   if (connectionError || !connection || connection.provider !== "notion") return jsonResponse(request, { error: "CONNECTION_NOT_FOUND" }, 404);
+  if ((connection.connection_scope === "personal" && connection.owner_user_id !== authorized.user.id)
+      || (connection.connection_scope === "shared" && !["owner", "admin"].includes(authorized.role))) {
+    return jsonResponse(request, { error: "FORBIDDEN" }, 403);
+  }
 
   let remoteRevoked = false;
   if (connection.status === "connected") {

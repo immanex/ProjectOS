@@ -1,4 +1,4 @@
-import { authorizeWorkspaceAdmin } from "../_shared/notion-auth.ts";
+import { authorizeWorkspaceMember } from "../_shared/notion-auth.ts";
 import { getCorsHeaders, jsonResponse, optionsResponse, readJsonBody } from "../_shared/ai.ts";
 import { isUuid } from "../_shared/ai.ts";
 import { getNotionOAuthConfig } from "../_shared/notion-auth.ts";
@@ -21,7 +21,7 @@ Deno.serve(async (request) => {
   if (!body || !isUuid(body.workspaceId)) return jsonResponse(request, { error: "INVALID_REQUEST" }, 400);
   const config = getNotionOAuthConfig();
   if (!config) return jsonResponse(request, { error: "NOTION_NOT_CONFIGURED" }, 503);
-  const authorized = await authorizeWorkspaceAdmin(request, body.workspaceId);
+  const authorized = await authorizeWorkspaceMember(request, body.workspaceId);
   if (!authorized) return jsonResponse(request, { error: "FORBIDDEN" }, 403);
 
   const stateBytes = crypto.getRandomValues(new Uint8Array(32));

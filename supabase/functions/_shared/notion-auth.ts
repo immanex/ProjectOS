@@ -43,7 +43,7 @@ export function getServiceClient() {
   });
 }
 
-export async function authorizeWorkspaceAdmin(request: Request, workspaceId: string) {
+export async function authorizeWorkspaceMember(request: Request, workspaceId: string) {
   const authorized = await authorizeUser(request);
   if (!authorized) return null;
   const { data, error } = await authorized.client.from("workspace_members")
@@ -51,8 +51,26 @@ export async function authorizeWorkspaceAdmin(request: Request, workspaceId: str
     .eq("workspace_id", workspaceId)
     .eq("user_id", authorized.user.id)
     .maybeSingle();
-  if (error || !data || !["owner", "admin"].includes(data.role)) return null;
-  return { ...authorized, workspaceId };
+  if (error || !data) return null;
+  return { ...authorized, workspaceId, role: data.role as string };
+}
+
+export async function authorizeWorkspaceAdmin(request: Request, workspaceId: string) {
+  const authorized = await authorizeWorkspaceMember(request, workspaceId);
+  if (!authorized || !["owner", "admin"].includes(authorized.role)) return null;
+  return authorized;
+}
+
+export async function authorizeProjectMember(request: Request, workspaceId: string, projectId: string) {
+  const authorized = await authorizeWorkspaceMember(request, workspaceId);
+  if (!authorized) return null;
+  const { data, error } = await authorized.client.from("projects")
+    .select("id, workspace_id, status")
+    .eq("id", projectId)
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (error || !data || data.status !== "active") return null;
+  return { ...authorized, project: data };
 }
 
 export async function authorizeProjectAdmin(request: Request, workspaceId: string, projectId: string) {
@@ -82,17 +100,64 @@ export async function getNotionContext(
   refresh = true,
 ): Promise<NotionContext | null> {
   const authorized = projectId
-    ? await authorizeProjectAdmin(request, workspaceId, projectId)
-    : await authorizeWorkspaceAdmin(request, workspaceId);
+    ? await authorizeProjectMember(request, workspaceId, projectId)
+    : await authorizeWorkspaceMember(request, workspaceId);
   if (!authorized) return null;
   const { data: connection, error: connectionError } = await authorized.client.from("integration_connections")
-    .select("id, workspace_id, provider, status")
+    .select("id, workspace_id, provider, status, owner_user_id, connection_scope")
     .eq("id", connectionId)
     .eq("workspace_id", workspaceId)
     .eq("provider", "notion")
     .maybeSingle();
   if (connectionError || !connection || connection.status !== "connected") return null;
+  if (connection.connection_scope === "personal" && connection.owner_user_id !== authorized.user.id) return null;
+  if (connection.connection_scope === "shared" && !["owner", "admin"].includes(authorized.role)) return null;
 
+  return await loadNotionContext(authorized, workspaceId, connectionId, refresh);
+}
+
+export async function getNotionResourceContext(
+  request: Request,
+  workspaceId: string,
+  resourceId: string,
+  refresh = true,
+): Promise<NotionContext & { resource: { id: string; resource_kind: string; provider_resource_id: string } } | null> {
+  const authorized = await authorizeWorkspaceMember(request, workspaceId);
+  if (!authorized) return null;
+  const { data: resourceData, error: resourceError } = await authorized.client.rpc("authorize_integration_resource", {
+    p_resource_id: resourceId,
+  });
+  const resource = Array.isArray(resourceData) ? resourceData[0] : null;
+  if (resourceError || !resource || resource.workspace_id !== workspaceId || resource.status !== "available") return null;
+  const context = await getAuthorizedConnectionContext(
+    authorized, workspaceId, resource.connection_id, refresh,
+  );
+  return context ? { ...context, resource } : null;
+}
+
+async function getAuthorizedConnectionContext(
+  authorized: NonNullable<Awaited<ReturnType<typeof authorizeWorkspaceMember>>>,
+  workspaceId: string,
+  connectionId: string,
+  refresh: boolean,
+) {
+  const { data: connection, error } = await authorized.client.from("integration_connections")
+    .select("id, workspace_id, provider, status, owner_user_id, connection_scope")
+    .eq("id", connectionId)
+    .eq("workspace_id", workspaceId)
+    .eq("provider", "notion")
+    .maybeSingle();
+  if (error || !connection || connection.status !== "connected") return null;
+  if (connection.connection_scope === "personal" && connection.owner_user_id !== authorized.user.id) return null;
+  return await loadNotionContext(authorized, workspaceId, connectionId, refresh);
+}
+
+async function loadNotionContext(
+  authorized: NonNullable<Awaited<ReturnType<typeof authorizeWorkspaceMember>>>,
+  workspaceId: string,
+  connectionId: string,
+  refresh: boolean,
+) {
   let service: SupabaseClient;
   let encrypted: { ciphertext: string; nonce: string; authentication_tag: string; key_version: string; expires_at: string | null } | null;
   let tokens: NotionTokenBundle;
@@ -129,7 +194,7 @@ export async function getNotionContext(
       await refreshNotionToken(context, encrypted.key_version);
     } catch (error) {
       if (error instanceof Error && error.message === "NOTION_REFRESH_REVOKED") {
-        await authorized.client.rpc("mark_notion_connection_error", {
+        await service.rpc("mark_notion_connection_unavailable", {
           p_connection_id: connectionId,
           p_safe_error_code: "provider_access_revoked",
         });
@@ -144,12 +209,19 @@ export async function notionRequestWithContext<T>(context: NotionContext, path: 
   try {
     return await notionRequest<T>(path, context.tokens.access_token, init);
   } catch (error) {
-    if (!(error instanceof NotionApiError) || error.code !== "PROVIDER_ACCESS_REVOKED" || !context.tokens.refresh_token) throw error;
+    if (!(error instanceof NotionApiError) || error.code !== "PROVIDER_ACCESS_REVOKED") throw error;
+    if (!context.tokens.refresh_token) {
+      await context.service.rpc("mark_notion_connection_unavailable", {
+        p_connection_id: context.connectionId,
+        p_safe_error_code: "provider_access_revoked",
+      });
+      throw error;
+    }
     try {
       await refreshNotionToken(context, context.keyVersion);
     } catch (refreshError) {
       if (refreshError instanceof Error && refreshError.message === "NOTION_REFRESH_REVOKED") {
-        await context.client.rpc("mark_notion_connection_error", {
+        await context.service.rpc("mark_notion_connection_unavailable", {
           p_connection_id: context.connectionId,
           p_safe_error_code: "provider_access_revoked",
         });
@@ -194,14 +266,14 @@ async function refreshNotionToken(context: NotionContext, keyVersion: string) {
   };
   const expiry = typeof body.expires_in === "number" ? new Date(Date.now() + body.expires_in * 1000).toISOString() : null;
   const encrypted = await encryptJson(context.tokens, encryptionKey(keyVersion), notionCredentialAad(context.workspaceId, keyVersion));
-  const { error } = await context.client.rpc("update_notion_credentials", {
-    p_connection_id: context.connectionId,
-    p_ciphertext: encrypted.ciphertext,
-    p_nonce: encrypted.nonce,
-    p_authentication_tag: encrypted.authenticationTag,
-    p_key_version: keyVersion,
-    p_expires_at: expiry,
-  });
+  const { error } = await context.service.from("integration_credentials").update({
+    ciphertext: encrypted.ciphertext,
+    nonce: encrypted.nonce,
+    authentication_tag: encrypted.authenticationTag,
+    key_version: keyVersion,
+    expires_at: expiry,
+    updated_at: new Date().toISOString(),
+  }).eq("connection_id", context.connectionId);
   if (error) throw new Error("NOTION_CREDENTIAL_REFRESH_STORE_FAILED");
 }
 

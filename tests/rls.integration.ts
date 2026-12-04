@@ -33,6 +33,7 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
   let admin: SupabaseClient;
   let alice: SupabaseClient;
   let bob: SupabaseClient;
+  let employee: SupabaseClient | undefined;
   let rateClient: SupabaseClient;
   let aliceId: string;
   let bobId: string;
@@ -115,6 +116,7 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
   afterAll(async () => {
     await alice?.auth.signOut();
     await bob?.auth.signOut();
+    await employee?.auth.signOut();
     await rateClient?.auth.signOut();
     for (const userId of createdUserIds) {
       await admin.auth.admin.deleteUser(userId);
@@ -157,6 +159,384 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
       .from("messages").insert({ project_id: privateProjectId, sender_id: bobId, body: "Spoofed actor" });
     expect(spoofedSender.error).not.toBeNull();
     expect(aliceId).not.toBe(bobId);
+  });
+
+  it("keeps personal integration resources private until an explicit project grant and revokes access immediately", async () => {
+    const employeeAuth = await createAuthenticatedTestUser("resource-employee");
+    employee = employeeAuth.client;
+    const { error: membershipError } = await admin.from("workspace_members").insert({
+      workspace_id: aliceWorkspaceId,
+      user_id: employeeAuth.userId,
+      role: "member",
+    });
+    expect(membershipError).toBeNull();
+
+    const memberStateHash = randomUUID().replaceAll("-", "").repeat(2);
+    expect((await employee.rpc("create_notion_oauth_state", {
+      p_workspace_id: aliceWorkspaceId,
+      p_state_hash: memberStateHash,
+    })).error).toBeNull();
+    expect((await employee.rpc("consume_notion_oauth_state", { p_state_hash: memberStateHash })).error).toBeNull();
+    const memberConnection = await employee.rpc("store_notion_connection", {
+      p_workspace_id: aliceWorkspaceId,
+      p_provider_account_id: `member-personal-${randomUUID()}`,
+      p_account_name: "Member personal workspace",
+      p_ciphertext: `\\x${"ab".repeat(32)}`,
+      p_nonce: `\\x${"cd".repeat(12)}`,
+      p_authentication_tag: `\\x${"ef".repeat(16)}`,
+      p_key_version: "v1",
+      p_expires_at: null,
+    });
+    expect(memberConnection.error).toBeNull();
+    const memberOwnedConnection = await employee.from("integration_connections")
+      .select("id, owner_user_id, connection_scope").eq("id", memberConnection.data as string).single();
+    expect(memberOwnedConnection.data).toEqual({
+      id: memberConnection.data,
+      owner_user_id: employeeAuth.userId,
+      connection_scope: "personal",
+    });
+
+    const project = await createProject(alice, aliceWorkspaceId, "Knowledge grant fixture", "workspace-visible");
+    const connectionId = randomUUID();
+    const { data: connection, error: connectionError } = await admin
+      .from("integration_connections")
+      .insert({
+        id: connectionId,
+        workspace_id: aliceWorkspaceId,
+        provider: "notion",
+        provider_account_id: `resource-test-${randomUUID()}`,
+        account_name: "Private resource fixture",
+        status: "connected",
+        connected_by: aliceId,
+        owner_user_id: aliceId,
+        connection_scope: "personal",
+        connected_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    expect(connectionError).toBeNull();
+    expect(connection?.id).toBe(connectionId);
+
+    const { data: actionMapping, error: actionMappingError } = await admin.from("project_integrations").insert({
+      project_id: project.id,
+      workspace_id: aliceWorkspaceId,
+      connection_id: connectionId,
+      external_source_id: `action-data-source-${randomUUID()}`,
+      field_mapping: {
+        title: "Name",
+        status: "Status",
+        priority: "Priority",
+        sync_marker: "ProjectOS Action ID",
+      },
+      status: "connected",
+    }).select("id").single();
+    expect(actionMappingError).toBeNull();
+
+    const actionKey = randomUUID();
+    const actionInput = { title: "Confirmed action fixture", status: "todo", priority: "medium" };
+    const memberPlan = await employee.rpc("plan_notion_task_action", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_project_integration_id: actionMapping!.id,
+      p_idempotency_key: randomUUID(),
+      p_input: actionInput,
+    });
+    expect(memberPlan.error).not.toBeNull();
+
+    const invalidDatePlan = await alice.rpc("plan_notion_task_action", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_project_integration_id: actionMapping!.id,
+      p_idempotency_key: randomUUID(),
+      p_input: { ...actionInput, deadline: "2026-02-31" },
+    });
+    expect(invalidDatePlan.error).not.toBeNull();
+
+    const actionPlan = await alice.rpc("plan_notion_task_action", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_project_integration_id: actionMapping!.id,
+      p_idempotency_key: actionKey,
+      p_input: actionInput,
+    });
+    expect(actionPlan.error).toBeNull();
+    const repeatedActionPlan = await alice.rpc("plan_notion_task_action", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_project_integration_id: actionMapping!.id,
+      p_idempotency_key: actionKey,
+      p_input: actionInput,
+    });
+    expect(repeatedActionPlan.error).toBeNull();
+    expect((repeatedActionPlan.data as { action_id: string }).action_id)
+      .toBe((actionPlan.data as { action_id: string }).action_id);
+    const actionId = (actionPlan.data as { action_id: string }).action_id;
+
+    const beforeConfirmation = await alice.rpc("begin_notion_task_action", { p_action_id: actionId });
+    expect(beforeConfirmation.error).not.toBeNull();
+    expect((await alice.rpc("confirm_notion_task_action", { p_action_id: actionId })).error).toBeNull();
+    const firstBegin = await alice.rpc("begin_notion_task_action", { p_action_id: actionId });
+    expect(firstBegin.error).toBeNull();
+    expect(firstBegin.data).toMatchObject({ status: "executing", attempt_count: 1, newly_started: true });
+    const retriedBegin = await alice.rpc("begin_notion_task_action", { p_action_id: actionId });
+    expect(retriedBegin.error).toBeNull();
+    expect(retriedBegin.data).toMatchObject({ status: "executing", attempt_count: 1, newly_started: false });
+    expect((await admin.rpc("fail_notion_task_action", {
+      p_action_id: actionId,
+      p_actor_id: aliceId,
+      p_safe_error_code: "notion_write_failed",
+      p_reconciliation_required: false,
+    })).error).toBeNull();
+
+    const externalResourceId = randomUUID();
+    const { data: registeredCount, error: registerError } = await alice.rpc("register_integration_resources", {
+      p_connection_id: connectionId,
+      p_resources: [{
+        resource_kind: "notion_page",
+        provider_resource_id: externalResourceId,
+        container_resource_id: randomUUID(),
+        display_name: "Executive operating plan",
+        canonical_url: null,
+        schema_snapshot: { properties: [{ id: "title", name: "Title", type: "title" }] },
+      }],
+    });
+    expect(registerError).toBeNull();
+    expect(registeredCount).toHaveLength(1);
+
+    const { data: ownedResource, error: ownerReadError } = await alice
+      .from("integration_resources")
+      .select("id, display_name")
+      .eq("connection_id", connectionId)
+      .single();
+    expect(ownerReadError).toBeNull();
+    expect(ownedResource?.display_name).toBe("Executive operating plan");
+
+    const { data: knowledgeDocument, error: documentSeedError } = await admin.from("knowledge_documents").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      provider_document_id: externalResourceId,
+      title: "Executive operating plan",
+      canonical_url: "https://www.notion.so/executive-operating-plan",
+      content_revision: 1,
+      content_hash: "a".repeat(64),
+    }).select("id").single();
+    expect(documentSeedError).toBeNull();
+    const { data: knowledgeRevision, error: revisionSeedError } = await admin.from("knowledge_document_revisions").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: knowledgeDocument!.id,
+      revision: 1,
+      content_hash: "a".repeat(64),
+    }).select("id").single();
+    expect(revisionSeedError).toBeNull();
+    const { data: knowledgeChunk, error: chunkSeedError } = await admin.from("knowledge_chunks").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: knowledgeDocument!.id,
+      revision_id: knowledgeRevision!.id,
+      ordinal: 0,
+      content: "The confidential forecast expects a delayed launch.",
+    }).select("id").single();
+    expect(chunkSeedError).toBeNull();
+    const { error: referenceSeedError } = await admin.from("knowledge_source_references").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: knowledgeDocument!.id,
+      chunk_id: knowledgeChunk!.id,
+      provider_document_id: externalResourceId,
+      provider_block_id: "block-1",
+      title: "Executive operating plan",
+      canonical_url: "https://www.notion.so/executive-operating-plan",
+      locator: "paragraph 1",
+    });
+    expect(referenceSeedError).toBeNull();
+
+    const privateConnection = await employee
+      .from("integration_connections").select("id").eq("id", connectionId);
+    const privateResource = await employee
+      .from("integration_resources").select("id, display_name").eq("id", ownedResource!.id);
+    expect(privateConnection.error).toBeNull();
+    expect(privateConnection.data).toEqual([]);
+    expect(privateResource.error).toBeNull();
+    expect(privateResource.data).toEqual([]);
+
+    const personalConnectionGrant = await alice.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "project",
+      p_project_id: project.id,
+    });
+    expect(personalConnectionGrant.error).toBeNull();
+    expect((await employee.from("integration_resources").select("id").eq("id", ownedResource!.id)).data)
+      .toEqual([{ id: ownedResource!.id }]);
+
+    const { error: shareConnectionError } = await alice.rpc("set_integration_connection_scope", {
+      p_connection_id: connectionId,
+      p_scope: "shared",
+    });
+    expect(shareConnectionError).toBeNull();
+
+    const visibleConnection = await employee
+      .from("integration_connections").select("id").eq("id", connectionId);
+    const stillPrivateResource = await employee
+      .from("integration_resources").select("id").eq("id", ownedResource!.id);
+    const sharedAdminMetadata = await alice
+      .from("integration_resources").select("id").eq("id", ownedResource!.id);
+    const sharedAdminContentAuthorization = await alice.rpc("authorize_integration_resource", {
+      p_resource_id: ownedResource!.id,
+    });
+    const sharedAdminKnowledge = await alice.from("knowledge_chunks").select("id, content").eq("resource_id", ownedResource!.id);
+    const sharedAdminSearch = await alice.rpc("search_knowledge_chunks", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_query: "confidential forecast",
+      p_limit: 30,
+    });
+    expect(visibleConnection.data).toEqual([{ id: connectionId }]);
+    expect(stillPrivateResource.data).toEqual([]);
+    expect(sharedAdminMetadata.data).toEqual([{ id: ownedResource!.id }]);
+    expect(sharedAdminContentAuthorization.data).toEqual([]);
+    expect(sharedAdminKnowledge.data).toEqual([]);
+    expect(sharedAdminSearch.data).toEqual([]);
+
+    const { error: grantError } = await alice.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "project",
+      p_project_id: project.id,
+    });
+    expect(grantError).toBeNull();
+
+    const projectSharedResource = await employee
+      .from("integration_resources").select("id, display_name").eq("id", ownedResource!.id);
+    expect(projectSharedResource.error).toBeNull();
+    expect(projectSharedResource.data).toEqual([{
+      id: ownedResource!.id,
+      display_name: "Executive operating plan",
+    }]);
+    const projectSharedKnowledge = await employee.from("knowledge_chunks").select("id, content").eq("resource_id", ownedResource!.id);
+    expect(projectSharedKnowledge.data).toEqual([{ id: knowledgeChunk!.id, content: "The confidential forecast expects a delayed launch." }]);
+    const projectSharedSearch = await employee.rpc("search_knowledge_chunks", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_query: "confidential forecast",
+      p_limit: 30,
+    });
+    expect(projectSharedSearch.error).toBeNull();
+    expect(projectSharedSearch.data).toHaveLength(1);
+    expect(projectSharedSearch.data?.[0]).toMatchObject({ id: knowledgeChunk!.id });
+
+    expect((await alice.rpc("set_integration_connection_scope", {
+      p_connection_id: connectionId,
+      p_scope: "personal",
+    })).error).toBeNull();
+    expect((await employee.from("integration_resources").select("id").eq("id", ownedResource!.id)).data).toEqual([]);
+    expect((await alice.rpc("set_integration_connection_scope", {
+      p_connection_id: connectionId,
+      p_scope: "shared",
+    })).error).toBeNull();
+    expect((await employee.from("integration_resources").select("id").eq("id", ownedResource!.id)).data).toEqual([]);
+    expect((await alice.from("integration_resources").select("id").eq("id", ownedResource!.id)).data).toEqual([]);
+    const { data: sharedKnowledgeDocument, error: sharedDocumentError } = await admin.from("knowledge_documents").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      provider_document_id: externalResourceId,
+      title: "Executive operating plan",
+      canonical_url: "https://www.notion.so/executive-operating-plan",
+      content_revision: 1,
+      content_hash: "b".repeat(64),
+    }).select("id").single();
+    expect(sharedDocumentError).toBeNull();
+    const { data: sharedKnowledgeRevision, error: sharedRevisionError } = await admin.from("knowledge_document_revisions").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: sharedKnowledgeDocument!.id,
+      revision: 1,
+      content_hash: "b".repeat(64),
+    }).select("id").single();
+    expect(sharedRevisionError).toBeNull();
+    const { data: sharedKnowledgeChunk, error: sharedChunkError } = await admin.from("knowledge_chunks").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: sharedKnowledgeDocument!.id,
+      revision_id: sharedKnowledgeRevision!.id,
+      ordinal: 0,
+      content: "The confidential forecast expects a delayed launch.",
+    }).select("id").single();
+    expect(sharedChunkError).toBeNull();
+    expect((await admin.from("knowledge_source_references").insert({
+      resource_id: ownedResource!.id,
+      workspace_id: aliceWorkspaceId,
+      document_id: sharedKnowledgeDocument!.id,
+      chunk_id: sharedKnowledgeChunk!.id,
+      provider_document_id: externalResourceId,
+      provider_block_id: "block-2",
+      title: "Executive operating plan",
+      canonical_url: "https://www.notion.so/executive-operating-plan",
+      locator: "paragraph 1",
+    })).error).toBeNull();
+    expect((await alice.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "project",
+      p_project_id: project.id,
+    })).error).toBeNull();
+    expect((await alice.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "workspace",
+      p_project_id: null,
+    })).error).toBeNull();
+
+    const unauthorizedGrant = await employee.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "workspace",
+      p_project_id: null,
+    });
+    expect(unauthorizedGrant.error).not.toBeNull();
+
+    const { error: revokeError } = await alice.rpc("revoke_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_project_id: project.id,
+      p_audience: "project",
+    });
+    expect(revokeError).toBeNull();
+    expect((await employee.from("knowledge_chunks").select("id").eq("resource_id", ownedResource!.id)).data)
+      .toEqual([{ id: sharedKnowledgeChunk!.id }]);
+    const remainingWorkspaceGrant = await admin.from("integration_resource_grants")
+      .select("audience, project_id").eq("resource_id", ownedResource!.id);
+    expect(remainingWorkspaceGrant.data).toEqual([{ audience: "workspace", project_id: null }]);
+
+    const { error: revokeWorkspaceError } = await alice.rpc("revoke_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_project_id: null,
+      p_audience: "workspace",
+    });
+    expect(revokeWorkspaceError).toBeNull();
+    const revokedResource = await employee
+      .from("integration_resources").select("id").eq("id", ownedResource!.id);
+    expect(revokedResource.data).toEqual([]);
+    expect((await employee.from("knowledge_chunks").select("id").eq("resource_id", ownedResource!.id)).data).toEqual([]);
+    expect((await employee.rpc("search_knowledge_chunks", {
+      p_workspace_id: aliceWorkspaceId,
+      p_project_id: project.id,
+      p_query: "confidential forecast",
+      p_limit: 30,
+    })).data).toEqual([]);
+
+    const { error: regrantError } = await alice.rpc("grant_integration_resource_access", {
+      p_resource_id: ownedResource!.id,
+      p_audience: "project",
+      p_project_id: project.id,
+    });
+    expect(regrantError).toBeNull();
+    const { error: removeMemberError } = await admin.from("workspace_members")
+      .delete().eq("workspace_id", aliceWorkspaceId).eq("user_id", employeeAuth.userId);
+    expect(removeMemberError).toBeNull();
+    const afterMembershipRevocation = await employee
+      .from("integration_resources").select("id").eq("id", ownedResource!.id);
+    expect(afterMembershipRevocation.data).toEqual([]);
+
+    const crossWorkspaceResource = await bob
+      .from("integration_resources").select("id").eq("id", ownedResource!.id);
+    expect(crossWorkspaceResource.error).toBeNull();
+    expect(crossWorkspaceResource.data).toEqual([]);
   });
 
   it("restricts file metadata and Storage reads, and queues authorized cleanup", async () => {
@@ -382,14 +762,34 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
       deadline: "deadline-property",
       sync_marker: "marker-property",
     };
+    const dataSourceId = `notion-source-${randomUUID()}`;
+    const registeredSource = await alice.rpc("register_integration_resources", {
+      p_connection_id: connectionId,
+      p_resources: [{
+        resource_kind: "notion_data_source",
+        provider_resource_id: dataSourceId,
+        container_resource_id: null,
+        display_name: "Authorized test source",
+        canonical_url: null,
+        schema_snapshot: { properties: Object.keys(fieldMapping).map((name) => ({ id: `${name}-property`, name, type: "rich_text" })) },
+      }],
+    });
+    expect(registeredSource.error).toBeNull();
     const mapped = await alice.rpc("save_notion_mapping", {
       p_project_id: privateProjectId,
       p_connection_id: connectionId,
-      p_data_source_id: `notion-source-${randomUUID()}`,
+      p_data_source_id: dataSourceId,
       p_field_mapping: fieldMapping,
     });
     expect(mapped.error).toBeNull();
     const mappingId = mapped.data as string;
+    const mappedResource = await alice.from("integration_resources").select("id")
+      .eq("connection_id", connectionId).eq("provider_resource_id", dataSourceId).single();
+    expect(mappedResource.error).toBeNull();
+    const implicitKnowledgeGrant = await alice.from("integration_resource_grants").select("id")
+      .eq("resource_id", mappedResource.data!.id);
+    expect(implicitKnowledgeGrant.error).toBeNull();
+    expect(implicitKnowledgeGrant.data).toEqual([]);
 
     const unauthorizedMapping = await bob.rpc("save_notion_mapping", {
       p_project_id: privateProjectId,
@@ -565,9 +965,24 @@ describe("ProjectOS RLS with authenticated local JWTs", () => {
     const disconnected = await alice.rpc("disconnect_notion_connection", { p_connection_id: connectionId });
     expect(disconnected.error).toBeNull();
     const retainedTask = await alice.from("tasks").select("is_external, external_record_id, sync_status")
-      .eq("id", importedTask.data!.id).single();
+      .eq("id", importedTask.data!.id).maybeSingle();
     expect(retainedTask.error).toBeNull();
-    expect(retainedTask.data).toMatchObject({ is_external: true, external_record_id: externalId, sync_status: "disconnected" });
+    expect(retainedTask.data).toBeNull();
+    const preservedTask = await admin.from("tasks")
+      .select("is_external, external_record_id, sync_status, last_synced_snapshot, remote_conflict_snapshot")
+      .eq("id", importedTask.data!.id).single();
+    expect(preservedTask.error).toBeNull();
+    expect(preservedTask.data).toMatchObject({
+      is_external: true,
+      external_record_id: externalId,
+      sync_status: "disconnected",
+      last_synced_snapshot: null,
+      remote_conflict_snapshot: null,
+    });
+    const retainedOutbox = await admin.from("integration_sync_operations").select("id")
+      .eq("project_integration_id", mappingId);
+    expect(retainedOutbox.error).toBeNull();
+    expect(retainedOutbox.data).toEqual([]);
   });
 
   it("requires explicit private-project membership for workspace admins and validates task references", async () => {

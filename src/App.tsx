@@ -8,6 +8,9 @@ import DashboardPage from "@/pages/dashboard-page";
 import MyTasksPage from "@/pages/my-tasks-page";
 import AssistantPage from "@/pages/assistant-page";
 import IntegrationsPage from "@/pages/integrations-page";
+import KnowledgePage from "@/pages/knowledge-page";
+import ActivityPage from "@/pages/activity-page";
+import TeamPage from "@/pages/team-page";
 import SettingsPage from "@/pages/settings-page";
 import ProjectPage from "@/projects/project-page";
 import NotionOAuthCallbackPage from "@/pages/notion-oauth-callback-page";
@@ -76,7 +79,10 @@ export default function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/tasks" element={<MyTasksPage />} />
           <Route path="/assistant" element={<AssistantPage />} />
+          <Route path="/knowledge" element={<KnowledgePage />} />
           <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/team" element={<TeamPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/projects/:projectId" element={<Navigate to="overview" replace />} />
           <Route path="/projects/:projectId/:tab" element={<ProjectPage />} />

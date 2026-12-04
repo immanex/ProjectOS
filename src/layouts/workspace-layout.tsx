@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import {
-  CheckSquare,
+  Activity,
+  BookOpen,
   ChevronDown,
   LayoutDashboard,
   Menu,
   Plug,
   Settings,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -158,10 +160,13 @@ export default function WorkspaceLayout() {
   const canManageProjects = roleQuery.data === "owner" || roleQuery.data === "admin";
   const activeProjects = (projectsQuery.data ?? []).filter((project) => project.status === "active");
   const currentTitle = (() => {
-    if (location.pathname === "/") return "Overview";
+    if (location.pathname === "/") return "Home";
     if (location.pathname === "/tasks") return "My Tasks";
-    if (location.pathname === "/assistant") return "Project Assistant";
+    if (location.pathname === "/assistant") return "AI Assistant";
+    if (location.pathname === "/knowledge") return "Knowledge";
     if (location.pathname === "/integrations") return "Integrations";
+    if (location.pathname === "/activity") return "Activity";
+    if (location.pathname === "/team") return "Team";
     if (location.pathname === "/settings") return "Settings";
     const project = (projectsQuery.data ?? []).find((item) => location.pathname.includes(item.id));
     return project?.name ?? "Project";
@@ -192,25 +197,20 @@ export default function WorkspaceLayout() {
           </div>
 
           <div className={`${mobileOpen ? "block" : "hidden"} px-3 pb-4 lg:block lg:px-0 lg:pb-0`}>
-            {workspaces.length > 1 && (
-              <label className="block px-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#7e8aa4]">
-                Workspace
-                <span className="relative mt-2 block">
-                  <select aria-label="Switch workspace" className="w-full appearance-none rounded-lg border border-[#2d3a52] bg-[#121a29] px-3 py-2.5 pr-8 text-sm font-semibold normal-case tracking-normal text-[#dbe3f5]" onChange={(event) => switchWorkspace(event.target.value)} value={workspaceId ?? ""}>
-                    {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 top-3 text-[#8d9bb4]" size={15} />
-                </span>
-              </label>
-            )}
+            <label className="block px-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#7e8aa4]">
+              Workspace
+              <span className="relative mt-2 block">
+                <select aria-label="Switch workspace" className="w-full appearance-none rounded-lg border border-[#2d3a52] bg-[#121a29] px-3 py-2.5 pr-8 text-sm font-semibold normal-case tracking-normal text-[#dbe3f5] disabled:cursor-not-allowed disabled:opacity-70" disabled={workspaces.length < 2} onChange={(event) => switchWorkspace(event.target.value)} value={workspaceId ?? ""}>
+                  {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-3 text-[#8d9bb4]" size={15} />
+              </span>
+            </label>
 
-            <p className="mb-2 mt-5 px-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#7e8aa4]">Workspace</p>
+            <p className="mb-2 mt-5 px-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#7e8aa4]">ProjectOS</p>
             <nav aria-label="Workspace navigation" className="space-y-1">
-              <NavLink className={({ isActive }) => navClass(isActive)} end onClick={() => setMobileOpen(false)} to="/"><LayoutDashboard size={17} /> Overview</NavLink>
-              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/tasks"><CheckSquare size={17} /> My Tasks</NavLink>
-              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/assistant"><Sparkles size={17} /> Project Assistant</NavLink>
-              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/integrations"><Plug size={17} /> Integrations</NavLink>
-              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/settings"><Settings size={17} /> Settings</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} end onClick={() => setMobileOpen(false)} to="/"><LayoutDashboard size={17} /> Home</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/assistant"><Sparkles size={17} /> AI Assistant</NavLink>
             </nav>
 
             <div className="mb-2 mt-7 flex items-center justify-between px-3">
@@ -235,6 +235,13 @@ export default function WorkspaceLayout() {
                   {project.visibility === "private" && <span aria-label="Private project" className="text-[10px] text-[#9c8dff]">Private</span>}
                 </Link>
               ))}
+            </nav>
+            <nav aria-label="Knowledge and workspace" className="mt-5 space-y-1 border-t border-[#263043] pt-4">
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/knowledge"><BookOpen size={17} /> Knowledge</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/integrations"><Plug size={17} /> Integrations</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/activity"><Activity size={17} /> Activity</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/team"><Users size={17} /> Team</NavLink>
+              <NavLink className={({ isActive }) => navClass(isActive)} onClick={() => setMobileOpen(false)} to="/settings"><Settings size={17} /> Settings</NavLink>
             </nav>
             <div className="mt-5 flex items-center justify-between border-t border-[#263043] px-3 pt-4 lg:hidden">
               <span className="max-w-[70%] truncate text-xs text-[#9aa6bd]">{user?.email}</span>

@@ -20,7 +20,7 @@ Deno.serve(async (request) => {
       console.error("notion-map-source: INVALID_PROPERTY_MAPPING");
       console.error("Selected mapping:", JSON.stringify(body.fieldMapping));
       console.error("Available properties:", JSON.stringify(properties));
-      return jsonResponse(request, { error: "INVALID_PROPERTY_MAPPING" }, 400);
+      return jsonResponse(request, { error: "INVALID_PROPERTY_MAPPING" }, 409);
     }
     const { data, error } = await context.client.rpc("save_notion_mapping", {
       p_project_id: body.projectId,
@@ -29,12 +29,17 @@ Deno.serve(async (request) => {
       p_field_mapping: body.fieldMapping,
     });
     if (error || typeof data !== "string") {
+      const code = error?.code === "42501"
+        ? "MAPPING_NOT_AUTHORIZED"
+        : error?.code === "P0001"
+          ? "WRITE_RATE_LIMITED"
+          : "MAPPING_SAVE_FAILED";
       console.error("notion-map-source: MAPPING_SAVE_FAILED", {
         code: error?.code,
         message: error?.message,
         resultType: typeof data,
       });
-      return jsonResponse(request, { error: "MAPPING_SAVE_FAILED" }, 400);
+      return jsonResponse(request, { error: code }, code === "WRITE_RATE_LIMITED" ? 429 : 400);
     }
     return jsonResponse(request, { projectIntegrationId: data });
   } catch (error) {

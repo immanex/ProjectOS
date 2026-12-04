@@ -8,6 +8,7 @@ import {
   readJsonBody,
 } from "../_shared/ai.ts";
 import { parseAIProposals, type AIExtractionMessage, type AIExtractionParticipant } from "../_shared/ai-core.ts";
+import { buildAIProviderRequest } from "../_shared/ai-provider.ts";
 
 type SourceMessage = AIExtractionMessage;
 type Participant = AIExtractionParticipant;
@@ -97,19 +98,13 @@ Deno.serve(async (request) => {
 
   let providerResponse: Response;
   try {
+    const providerRequest = buildAIProviderRequest(provider, [
+      { role: "system", content: extractionSystemPrompt },
+      { role: "user", content: userPrompt },
+    ], { stream: false, jsonMode: true });
     providerResponse = await fetch(provider.endpoint, {
       method: "POST",
-      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        model: provider.model,
-        stream: false,
-        max_tokens: provider.maxOutputTokens,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: extractionSystemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
+      ...providerRequest,
       signal: AbortSignal.timeout(60_000),
     });
   } catch {
