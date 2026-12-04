@@ -8,6 +8,7 @@ import { useAuth } from "@/auth/auth-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
 import { WhatsAppImportPanel } from "./whatsapp-import-panel";
 import { GoogleCalendarPanel } from "./google-calendar-panel";
+import { GoogleGmailPanel } from "./google-gmail-panel";
 
 type Connection = {
   id: string;
@@ -924,7 +925,7 @@ export default function IntegrationsPage() {
       <section className="mb-7">
         <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">Connected workspace</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">Integrations</h1>
-        <p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Connect Notion and Google Calendar, or import an authorized WhatsApp chat. Choose who can use each source in {workspace?.name ?? "this workspace"}.</p>
+        <p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Connect Notion, Google Calendar, and Gmail, or import an authorized WhatsApp chat. Choose who can use each source in {workspace?.name ?? "this workspace"}.</p>
       </section>
       {notice && <p className="mb-5 rounded-lg border border-[#294f48] bg-[#142b2a] px-4 py-3 text-sm text-[#a6e4d1]" role="status">{notice}</p>}
 
@@ -954,6 +955,7 @@ export default function IntegrationsPage() {
       </section>
 
       <GoogleCalendarPanel />
+      <GoogleGmailPanel />
       <WhatsAppImportPanel />
 
       <section className={`${panelClass} mb-6`} id="knowledge-setup">
