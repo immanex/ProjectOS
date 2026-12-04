@@ -18,7 +18,7 @@ export function AuthGuard({ landing }: AuthGuardProps) {
   if (loading) {
     // First-time visitors should not wait behind a session check that cannot succeed.
     if (atRoot && !mayHaveSession(location)) return landing;
-    return <PageLoading>Checking your session</PageLoading>;
+    return <PageLoading>Opening ProjectOS</PageLoading>;
   }
 
   if (!session) {

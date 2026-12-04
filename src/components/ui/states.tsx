@@ -3,6 +3,7 @@ import { CloudOff, RotateCw } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
+import { Page } from "./page-header";
 import { Spinner } from "./spinner";
 
 type EmptyStateProps = {
@@ -58,6 +59,19 @@ export function SkeletonList({ rows = 3, label = "Loading", className }: { rows?
         </div>
       ))}
     </div>
+  );
+}
+
+/** Stands in for a page while its code downloads. */
+export function PageSkeleton() {
+  return (
+    <Page>
+      <div role="status">
+        <span className="sr-only">Loading</span>
+        <Skeleton className="h-8 w-56" />
+        <Skeleton className="mt-3 h-4 w-80 max-w-full" />
+      </div>
+    </Page>
   );
 }
 

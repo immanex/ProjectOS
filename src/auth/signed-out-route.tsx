@@ -10,6 +10,6 @@ export function SignedOutRoute({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth();
   const location = useLocation();
   if (session) return <Navigate replace to={returnPath(location.state)} />;
-  if (loading && mayHaveSession(location)) return <PageLoading>Checking your session</PageLoading>;
+  if (loading && mayHaveSession(location)) return <PageLoading>Opening ProjectOS</PageLoading>;
   return children;
 }
