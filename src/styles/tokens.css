@@ -1,0 +1,249 @@
+/* ProjectOS design tokens.
+
+   This is the only file that should contain raw colour values for the interface.
+   Components use the semantic utilities generated at the bottom (bg-card,
+   text-muted-foreground, border-border, bg-primary…), so both themes stay in step.
+   See docs/DESIGN_SYSTEM.md for how to choose between them. */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces, from the page upwards */
+  --background: #fbfafd;
+  --sidebar: #f8f6fc;
+  --muted: #f5f2fb;
+  --card: #ffffff;
+  --popover: #ffffff;
+
+  /* Text. All three pass WCAG AA on every surface above and on --accent. */
+  --foreground: #1b1428;
+  --muted-foreground: #5d5470;
+  --subtle-foreground: #6d6481;
+
+  /* Brand */
+  --primary: #6a31e6;
+  --primary-hover: #5826c9;
+  --primary-foreground: #ffffff;
+  --brand: #5a28d0;
+  --accent: #efe9fd;
+  --accent-strong: #e0d6fc;
+  --accent-foreground: #4a1fc2;
+
+  /* Quiet buttons and hover states */
+  --secondary: #f1ecfb;
+  --secondary-hover: #e7dff8;
+  --secondary-foreground: #33264d;
+
+  /* Lines */
+  --border: #e9e5f2;
+  --border-strong: #d6cfe4;
+  --input: #c6bdd8;
+  --ring: #6a31e6;
+
+  /* Status. Each has text, a soft fill, and a line for the fill's edge. */
+  --success: #0b7350;
+  --success-soft: #e9f7f0;
+  --success-line: #bfe6d3;
+  --warning: #8a5200;
+  --warning-soft: #fef5e3;
+  --warning-line: #f2dcaa;
+  --danger: #b3223c;
+  --danger-soft: #fdeef0;
+  --danger-line: #f5cbd3;
+  --danger-solid: #c2253f;
+  --danger-solid-hover: #a51b33;
+  --info: #1d5bb8;
+  --info-soft: #ebf2fe;
+  --info-line: #c6dafa;
+
+  /* Tints tell people and files apart. They carry no meaning. */
+  --tint-violet: #e4d8fd;
+  --tint-violet-ink: #4a1fc2;
+  --tint-green: #d5eee4;
+  --tint-green-ink: #0c5c42;
+  --tint-amber: #fbe3cf;
+  --tint-amber-ink: #834410;
+  --tint-rose: #fad9e5;
+  --tint-rose-ink: #8e2350;
+  --tint-blue: #d7e7fb;
+  --tint-blue-ink: #1c4f94;
+
+  /* The brand gradient follows the logomark: light where strands meet, deep at the root */
+  --gradient-brand: linear-gradient(135deg, #8c45fa 0%, #6a31e6 48%, #4519b8 100%);
+  --gradient-primary: linear-gradient(180deg, #753eec 0%, #6429de 100%);
+  --strand-from: #d9c9fb;
+  --strand-to: #6a31e6;
+  --wash-strong: rgb(160 110 255 / 0.2);
+  --wash-soft: rgb(196 160 255 / 0.16);
+  --overlay: rgb(27 20 40 / 0.4);
+
+  /* Shadows are tinted with the ink colour so they read as depth, not dirt */
+  --elevation-xs: 0 1px 2px rgb(38 22 74 / 0.05);
+  --elevation-sm: 0 1px 2px rgb(38 22 74 / 0.05), 0 2px 8px -2px rgb(38 22 74 / 0.06);
+  --elevation-md: 0 1px 3px rgb(38 22 74 / 0.05), 0 10px 24px -8px rgb(38 22 74 / 0.14);
+  --elevation-lg: 0 2px 6px rgb(38 22 74 / 0.05), 0 24px 56px -16px rgb(38 22 74 / 0.22);
+  --elevation-primary: 0 1px 2px rgb(58 20 150 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.16);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #14101e;
+  --sidebar: #110d1a;
+  --muted: #231c34;
+  --card: #1b1628;
+  --popover: #221b33;
+
+  --foreground: #f3effa;
+  --muted-foreground: #b5acc9;
+  --subtle-foreground: #9d93b3;
+
+  --primary: #7843f0;
+  --primary-hover: #8150f3;
+  --primary-foreground: #ffffff;
+  --brand: #b99dff;
+  --accent: #2e2250;
+  --accent-strong: #3d2d6b;
+  --accent-foreground: #d9c8ff;
+
+  --secondary: #2a2240;
+  --secondary-hover: #352b50;
+  --secondary-foreground: #eae3f8;
+
+  --border: #2d2542;
+  --border-strong: #40355e;
+  --input: #54477a;
+  --ring: #a98bff;
+
+  --success: #5fd3a2;
+  --success-soft: #14302a;
+  --success-line: #235045;
+  --warning: #f0be62;
+  --warning-soft: #33270f;
+  --warning-line: #5a451c;
+  --danger: #ff95a4;
+  --danger-soft: #3a1823;
+  --danger-line: #66293a;
+  --danger-solid: #c73350;
+  --danger-solid-hover: #d63f5d;
+  --info: #8db9ff;
+  --info-soft: #172a4a;
+  --info-line: #284674;
+
+  --tint-violet: #3d2d6b;
+  --tint-violet-ink: #d9c8ff;
+  --tint-green: #1c443a;
+  --tint-green-ink: #9fe3c8;
+  --tint-amber: #4d3119;
+  --tint-amber-ink: #f6c79c;
+  --tint-rose: #4f2036;
+  --tint-rose-ink: #f7b3cd;
+  --tint-blue: #1d3858;
+  --tint-blue-ink: #a9cffb;
+
+  --gradient-brand: linear-gradient(135deg, #8c45fa 0%, #6a31e6 48%, #4519b8 100%);
+  --gradient-primary: linear-gradient(180deg, #7f4df2 0%, #7139ea 100%);
+  --strand-from: #3b2d63;
+  --strand-to: #a67eff;
+  --wash-strong: rgb(124 70 246 / 0.22);
+  --wash-soft: rgb(124 70 246 / 0.12);
+  --overlay: rgb(6 4 12 / 0.66);
+
+  --elevation-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px -2px rgb(0 0 0 / 0.3);
+  --elevation-md: 0 1px 3px rgb(0 0 0 / 0.3), 0 12px 28px -8px rgb(0 0 0 / 0.5);
+  --elevation-lg: 0 2px 6px rgb(0 0 0 / 0.3), 0 28px 60px -16px rgb(0 0 0 / 0.66);
+  --elevation-primary: 0 1px 2px rgb(0 0 0 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+
+@theme {
+  --font-sans: "Schibsted Grotesk Variable", "Schibsted Grotesk Fallback", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+
+  /* Two steps Tailwind's scale lacks: dense interface text and comfortable reading text */
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.25rem;
+  --text-15: 0.9375rem;
+  --text-15--line-height: 1.5rem;
+
+  /* Fixed brand ramp, for illustration. Interface code should prefer semantic tokens. */
+  --color-brand-50: #f8f6ff;
+  --color-brand-100: #f0ebfe;
+  --color-brand-200: #e0d6fc;
+  --color-brand-300: #c7b4f9;
+  --color-brand-400: #a685f5;
+  --color-brand-500: #8755f0;
+  --color-brand-600: #6a31e6;
+  --color-brand-700: #5624c2;
+  --color-brand-800: #431c99;
+  --color-brand-900: #301470;
+  --color-brand-950: #1c0a45;
+
+  --ease-out-soft: cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-foreground: var(--secondary-foreground);
+
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-line: var(--info-line);
+
+  --color-tint-violet: var(--tint-violet);
+  --color-tint-violet-ink: var(--tint-violet-ink);
+  --color-tint-green: var(--tint-green);
+  --color-tint-green-ink: var(--tint-green-ink);
+  --color-tint-amber: var(--tint-amber);
+  --color-tint-amber-ink: var(--tint-amber-ink);
+  --color-tint-rose: var(--tint-rose);
+  --color-tint-rose-ink: var(--tint-rose-ink);
+  --color-tint-blue: var(--tint-blue);
+  --color-tint-blue-ink: var(--tint-blue-ink);
+
+  /* shadcn's name for danger, so generated components theme correctly */
+  --color-destructive: var(--danger-solid);
+
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-primary: var(--elevation-primary);
+}

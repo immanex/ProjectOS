@@ -1,11 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#080d18" />
-    <meta name="description" content="ProjectOS keeps project conversations, tasks, decisions, files, and connected work in one place." />
-    <title>ProjectOS — Your team's work, in one place</title>
+    <meta name="theme-color" content="#fbfafd" />
+    <title>ProjectOS: your business, connected and understood</title>
+    <meta name="description" content="Connect the tools your team already uses. ProjectOS brings your business knowledge together, understands what's happening and helps you turn information into action." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ProjectOS" />
+    <meta property="og:title" content="Your business, connected and understood" />
+    <meta property="og:description" content="Connect the tools your team already uses, ask questions across all of them, and turn answers into approved action." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      // Set the saved theme before first paint. Light is the default. Keep in step with src/theme/theme.ts.
+      (function () {
+        try {
+          var saved = localStorage.getItem("projectos-theme");
+          var dark = saved === "dark" || (saved === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+          if (!dark) return;
+          document.documentElement.dataset.theme = "dark";
+          document.querySelector('meta[name="theme-color"]').content = "#14101e";
+        } catch (error) {
+          // Storage is blocked: stay on the light default.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

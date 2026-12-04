@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth/auth-provider";
+import { startThemeSync } from "./theme/theme";
 import "./styles.css";
+
+startThemeSync();
 
 const queryClient = new QueryClient({
   defaultOptions: {
