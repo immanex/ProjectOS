@@ -31,6 +31,7 @@ type KnowledgeResource = {
   lastIndexedAt: string | null;
 };
 type KnowledgeGrant = { resource_id: string; audience: "workspace" | "project"; project_id: string | null; created_at: string };
+type KnowledgeContainer = { connection_id: string; provider_resource_id: string; container_resource_id: string | null; display_name: string };
 type NotionProperty = { id: string; name: string; type: string };
 type NotionSource = { id: string; name: string; databaseId: string; databaseName: string; properties: NotionProperty[] };
 type ProjectMapping = {
@@ -248,13 +249,28 @@ export default function IntegrationsPage() {
     enabled: Boolean(workspaceId && role),
     queryFn: async () => {
       const { data, error } = await getSupabaseClient().from("integration_resources")
-        .select("id, connection_id, provider_resource_id, display_name, resource_kind, status, index_status, last_indexed_at, safe_index_error_code, canonical_url")
+        .select("id, connection_id, provider_resource_id, container_resource_id, display_name, resource_kind, status, index_status, last_indexed_at, safe_index_error_code, canonical_url")
         .eq("workspace_id", workspaceId!)
         .eq("resource_kind", "notion_page")
         .order("updated_at", { ascending: false })
         .limit(200);
       if (error) throw error;
       return data;
+    },
+  });
+
+  const knowledgeContainersQuery = useQuery({
+    queryKey: ["knowledge-containers", workspaceId],
+    enabled: Boolean(workspaceId && role),
+    queryFn: async () => {
+      const { data, error } = await getSupabaseClient().from("integration_resources")
+        .select("connection_id, provider_resource_id, container_resource_id, display_name")
+        .eq("workspace_id", workspaceId!)
+        .eq("resource_kind", "notion_data_source")
+        .order("updated_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data as KnowledgeContainer[];
     },
   });
 
@@ -273,6 +289,16 @@ export default function IntegrationsPage() {
   const selectedResourceGrants = selectedKnowledgeResource
     ? (knowledgeGrantsQuery.data ?? []).filter((grant) => grant.resource_id === selectedKnowledgeResource.id)
     : [];
+
+  function knowledgeDatabaseTitle(resource: { connection_id: string; container_resource_id: string | null }) {
+    if (!resource.container_resource_id) return undefined;
+    const sources = knowledgeContainersQuery.data ?? [];
+    const parent = sources.find((source) => source.connection_id === resource.connection_id
+      && source.provider_resource_id === resource.container_resource_id)
+      ?? sources.find((source) => source.connection_id === resource.connection_id
+        && source.container_resource_id === resource.container_resource_id);
+    return parent?.display_name.replaceAll("\u00c2\u00b7", "\u00b7");
+  }
 
   function selectKnowledgeResource(resource: KnowledgeResource) {
     const grants = (knowledgeGrantsQuery.data ?? []).filter((grant) => grant.resource_id === resource.id);
@@ -319,13 +345,17 @@ export default function IntegrationsPage() {
       if (error || !data || data.error) throw new Error(String(data?.error ?? "RESOURCE_SEARCH_FAILED"));
       return { data: data as { items: KnowledgeResource[]; nextCursors: { pages: string | null; dataSources: string | null } }, append: Boolean(append), query };
     },
-    onSuccess: ({ data, append, query }) => {
+    onSuccess: async ({ data, append, query }) => {
       setSearchedKnowledge(query);
       setSearchCursors(data.nextCursors);
       setKnowledgeItems((current) => {
         const next = append ? [...current, ...data.items] : data.items;
         return [...new Map(next.map((item) => [`${item.kind}:${item.providerResourceId}`, item])).values()];
       });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["knowledge-containers", workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ["knowledge-resources", workspaceId] }),
+      ]);
     },
   });
 
@@ -640,13 +670,13 @@ export default function IntegrationsPage() {
             {knowledgeItems.length > 0 && <div className="divide-y divide-[#263246] rounded-lg border border-[#2c3a53] px-4">{knowledgeItems.map((item) => <article className="flex flex-wrap items-center justify-between gap-3 py-3" key={`${item.kind}:${item.providerResourceId}`}><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.title}</p><p className="mt-1 text-xs capitalize text-[#8190a9]">{item.kind === "data_source" ? `Database · ${item.databaseTitle ?? "Notion database"}` : `Page · ${item.indexStatus.replaceAll("_", " ")}`}</p></div>{item.kind === "data_source" ? <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41] disabled:opacity-50" disabled={browseKnowledgeMutation.isPending} onClick={() => { setBrowsingDataSource({ id: item.providerResourceId, title: item.title }); setSelectedKnowledgeResource(null); setBrowseCursor(null); browseKnowledgeMutation.mutate({ dataSourceId: item.providerResourceId }); }} type="button">Browse pages</button> : <button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#d6def0] hover:bg-[#202c41]" onClick={() => selectKnowledgeResource(item)} type="button">Select page</button>}</article>)}</div>}
             {(searchCursors.pages || searchCursors.dataSources) && !browsingDataSource && <button className="text-xs font-bold text-[#b9adff] underline disabled:opacity-50" disabled={searchKnowledgeMutation.isPending} onClick={() => searchKnowledgeMutation.mutate({ query: searchedKnowledge, cursors: searchCursors, append: true })} type="button">Load more matching resources</button>}
             {browsingDataSource && <div className="rounded-lg border border-[#34435d] bg-[#0f1726] p-4"><div className="mb-2 flex items-center justify-between gap-3"><p className="text-xs font-bold text-[#dce4f5]">Pages in {browsingDataSource.title}</p><button className="text-xs text-[#b9adff] underline" onClick={() => setBrowsingDataSource(null)} type="button">Back to search results</button></div>{browseCursor && <button className="text-xs font-bold text-[#b9adff] underline disabled:opacity-50" disabled={browseKnowledgeMutation.isPending} onClick={() => browseKnowledgeMutation.mutate({ dataSourceId: browsingDataSource.id, cursor: browseCursor, append: true })} type="button">Load more database pages</button>}</div>}
-            {selectedKnowledgeResource && <div className="scroll-mt-6 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4" id="knowledge-selection"><p className="text-sm font-bold text-white">Make “{selectedKnowledgeResource.title}” available to AI</p><p className="mt-1 text-xs leading-5 text-[#b8b4d7]">The AI searches indexed page content and cites the Notion source. This does not enable Notion write-back or task synchronization.</p>{selectedResourceGrants.length > 0 ? <div className="mt-3 rounded-lg border border-[#403d66] bg-[#242344] px-3 py-2.5"><p className="text-xs font-semibold text-[#dedaff]">Current AI access</p><p className="mt-1 text-xs text-[#b8b4d7]">{selectedResourceGrants.map((grant) => grant.audience === "workspace" ? "Everyone in this workspace" : projectName(grant.project_id!)).join(" · ")}</p><p className="mt-1 text-[11px] text-[#aaa6c6]">Re-indexing keeps these access settings.</p></div> : <><label className="mt-3 block max-w-md text-xs font-semibold text-[#d5d0ee]">Who can use this page?<select aria-label="Knowledge audience" className={selectClass} value={knowledgeAudience} onChange={(event) => setKnowledgeAudience(event.target.value as typeof knowledgeAudience)}><option value="">Choose an audience</option>{knowledgeConnections.find((connection) => connection.id === (selectedKnowledgeResource.connectionId ?? activeKnowledgeConnectionId))?.connection_scope === "personal" && <option value="private">Only me</option>}<option value="workspace">Everyone in {workspace?.name ?? "this workspace"}</option><option value="project">A project</option></select></label>{knowledgeAudience === "project" && <label className="mt-3 block max-w-md text-xs font-semibold text-[#d5cfff]">Project<select aria-label="Knowledge project" className={selectClass} value={knowledgeProjectId} onChange={(event) => setKnowledgeProjectId(event.target.value)}><option value="">Choose a project</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>}{knowledgeAudience === "workspace" && <p className="mt-3 text-xs leading-5 text-[#e6dba5]">All current workspace members can ask the AI about this page. You can revoke access below.</p>}</>}{indexKnowledgeMutation.isError && <p className="mt-3 text-xs text-[#ffb9c6]" role="alert">The page could not be shared or indexed. Confirm access and try again.</p>}<div className="mt-4 flex flex-wrap gap-2"><button className={buttonClass} disabled={!knowledgeAudience || knowledgeAudience === "project" && !knowledgeProjectId || indexKnowledgeMutation.isPending} onClick={() => indexKnowledgeMutation.mutate()} type="button">{indexKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{indexKnowledgeMutation.isPending ? "Indexing…" : selectedKnowledgeResource.indexStatus === "indexed" ? "Update index and save access" : "Save access and index page"}</button><button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3]" onClick={() => setSelectedKnowledgeResource(null)} type="button">Cancel</button></div></div>}
+            {selectedKnowledgeResource && <div className="scroll-mt-6 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4" id="knowledge-selection"><p className="text-sm font-bold text-white">Make “{selectedKnowledgeResource.title}” available to AI</p><p className="mt-1 text-xs leading-5 text-[#b8b4d7]">The AI searches indexed page content and cites the Notion source. This does not enable Notion write-back or task synchronization.</p>{selectedKnowledgeResource.databaseTitle && <p className="mt-2 text-xs text-[#d5d0ee]">In Notion database: {selectedKnowledgeResource.databaseTitle}</p>}{selectedResourceGrants.length > 0 ? <div className="mt-3 rounded-lg border border-[#403d66] bg-[#242344] px-3 py-2.5"><p className="text-xs font-semibold text-[#dedaff]">Current AI access</p><p className="mt-1 text-xs text-[#b8b4d7]">{selectedResourceGrants.map((grant) => grant.audience === "workspace" ? "Everyone in this workspace" : projectName(grant.project_id!)).join(" · ")}</p><p className="mt-1 text-[11px] text-[#aaa6c6]">Re-indexing keeps these access settings.</p></div> : <><label className="mt-3 block max-w-md text-xs font-semibold text-[#d5d0ee]">Who can use this page?<select aria-label="Knowledge audience" className={selectClass} value={knowledgeAudience} onChange={(event) => setKnowledgeAudience(event.target.value as typeof knowledgeAudience)}><option value="">Choose an audience</option>{knowledgeConnections.find((connection) => connection.id === (selectedKnowledgeResource.connectionId ?? activeKnowledgeConnectionId))?.connection_scope === "personal" && <option value="private">Only me</option>}<option value="workspace">Everyone in {workspace?.name ?? "this workspace"}</option><option value="project">A project</option></select></label>{knowledgeAudience === "project" && <label className="mt-3 block max-w-md text-xs font-semibold text-[#d5cfff]">Project<select aria-label="Knowledge project" className={selectClass} value={knowledgeProjectId} onChange={(event) => setKnowledgeProjectId(event.target.value)}><option value="">Choose a project</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>}{knowledgeAudience === "workspace" && <p className="mt-3 text-xs leading-5 text-[#e6dba5]">All current workspace members can ask the AI about this page. You can revoke access below.</p>}</>}{indexKnowledgeMutation.isError && <p className="mt-3 text-xs text-[#ffb9c6]" role="alert">The page could not be shared or indexed. Confirm access and try again.</p>}<div className="mt-4 flex flex-wrap gap-2"><button className={buttonClass} disabled={!knowledgeAudience || knowledgeAudience === "project" && !knowledgeProjectId || indexKnowledgeMutation.isPending} onClick={() => indexKnowledgeMutation.mutate()} type="button">{indexKnowledgeMutation.isPending ? <LoaderCircle className="animate-spin" size={15} /> : <BookOpen size={15} />}{indexKnowledgeMutation.isPending ? "Indexing…" : selectedKnowledgeResource.indexStatus === "indexed" ? "Update index and save access" : "Save access and index page"}</button><button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3]" onClick={() => setSelectedKnowledgeResource(null)} type="button">Cancel</button></div></div>}
           </> : <div className="rounded-lg border border-dashed border-[#34435d] p-5 text-sm text-[#8c9ab2]">Connect a personal Notion account to browse its pages. Shared connections are managed by workspace admins.</div>}
         </div>
       </section>
 
       <section className={`${panelClass} mb-6`}>
-        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Your selected Notion pages</h2><p className="mt-1 text-xs text-[#8190a9]">Only pages marked “Ready for AI” can appear in AI answers. You control who can use each page.</p></header>
+        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Discovered Notion pages</h2><p className="mt-1 text-xs text-[#8190a9]">Pages found in this connection. Only pages marked “Ready for AI” appear in AI answers; indexing a page lets you choose its audience.</p></header>
         <div className="divide-y divide-[#263246] px-5">
           {!knowledgeResourcesQuery.isLoading && !knowledgeResourcesQuery.isError && knowledgeResources.length > 0 && <p className="py-3 text-xs font-semibold text-[#b8c5dc]">{readyKnowledgeCount} ready for AI · {needsIndexKnowledgeCount} need setup</p>}
           {knowledgeResourcesQuery.isLoading && <p className="py-4 text-sm text-[#8c9ab2]" role="status">Loading knowledge sources…</p>}
@@ -662,14 +692,17 @@ export default function IntegrationsPage() {
               providerResourceId: resource.provider_resource_id,
               kind: "page",
               title: resource.display_name,
+              databaseTitle: knowledgeDatabaseTitle(resource),
               url: resource.canonical_url,
               status: resource.status,
               indexStatus: resource.index_status,
               lastIndexedAt: resource.last_indexed_at,
             };
+            const databaseTitle = knowledgeDatabaseTitle(resource);
             return <article className="flex flex-wrap items-center justify-between gap-4 py-4" key={resource.id}>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-white">{resource.display_name}</p>
+                {databaseTitle && <p className="mt-1 truncate text-xs text-[#9aaac5]">In Notion database: {databaseTitle}</p>}
                 <p className="mt-1 text-xs text-[#8190a9]">{resource.index_status === "indexed" ? "Ready for AI" : resourceIsIndexing ? "Indexing page…" : "Not indexed — AI cannot search this page yet"}{resource.last_indexed_at ? ` · Updated ${new Date(resource.last_indexed_at).toLocaleString()}` : ""}{resource.safe_index_error_code ? ` · ${resource.safe_index_error_code.replaceAll("_", " ")}` : ""}</p>
                 <p className="mt-1 text-xs text-[#9aaac5]">{canManageResource ? grants.length ? grants.map((grant) => grant.audience === "workspace" ? "Workspace" : projectName(grant.project_id!)).join(" · ") : "Private to connection owner" : "Authorized for your account"}</p>
                 {resource.canonical_url && <a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#b9adff] hover:underline" href={resource.canonical_url} rel="noreferrer" target="_blank">Open in Notion <ArrowUpRight size={12} /></a>}
