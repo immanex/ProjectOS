@@ -22,6 +22,7 @@ const SettingsPage = lazy(() => import("@/pages/settings-page"));
 const ProjectPage = lazy(() => import("@/projects/project-page"));
 const NotionOAuthCallbackPage = lazy(() => import("@/pages/notion-oauth-callback-page"));
 const GoogleCalendarCallbackPage = lazy(() => import("@/pages/google-calendar-callback-page"));
+const GoogleGmailCallbackPage = lazy(() => import("@/pages/google-gmail-callback-page"));
 const AcceptInvitePage = lazy(() => import("@/pages/accept-invite-page"));
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import("@/dev/design-system-page")) : null;
 
@@ -42,6 +43,7 @@ export default function App() {
           <Route element={<AuthGuard landing={<LandingPage />} />}>
             <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
             <Route path="/integrations/google-calendar/callback" element={<GoogleCalendarCallbackPage />} />
+            <Route path="/integrations/google-gmail/callback" element={<GoogleGmailCallbackPage />} />
             <Route path="/accept-invite" element={<AcceptInvitePage />} />
             <Route element={<WorkspaceLayout />}>
               <Route path="/" element={<DashboardPage />} />

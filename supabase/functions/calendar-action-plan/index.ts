@@ -60,6 +60,11 @@ Deno.serve(async (request) => {
   const workspaceId = body.workspaceId;
   const projectId = typeof body.projectId === "string" ? body.projectId : null;
   const requestText = body.request.trim();
+  const { data: workspace, error: workspaceError } = await client.from("workspaces")
+    .select("assistant_disabled").eq("id", workspaceId).maybeSingle();
+  if (workspaceError || !workspace || workspace.assistant_disabled) {
+    return jsonResponse(request, { code: "AI_DISABLED_OR_UNAVAILABLE" }, 403);
+  }
   const { data: calendarsData, error: calendarError } = await client.rpc("list_writable_google_calendars", {
     p_workspace_id: workspaceId, p_project_id: projectId,
   });
