@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type HTMLAttributes, type ReactNode } from "react";
 import { LogoMark } from "@/components/brand/logo";
 import { cn } from "@/lib/cn";
 import { AssistantMarkdown } from "./assistant-markdown";
@@ -18,11 +18,19 @@ export function UserMessage({ children, className }: { children: ReactNode; clas
   );
 }
 
+type AssistantTurnProps = {
+  children: ReactNode;
+  className?: string;
+  working?: boolean;
+  /** Attributes for the element around the mark. */
+  markProps?: HTMLAttributes<HTMLSpanElement> & { [attribute: `data-${string}`]: string };
+};
+
 /** The assistant's side of a turn: the mark in the margin, then whatever it has to say or show. */
-export function AssistantTurn({ children, className, working = false }: { children: ReactNode; className?: string; working?: boolean }) {
+export function AssistantTurn({ children, className, working = false, markProps }: AssistantTurnProps) {
   return (
     <div className={cn("flex gap-3 sm:gap-4", className)}>
-      <LogoMark className={cn("mt-0.5 h-[1.375rem]", working && "animate-skeleton")} />
+      <span className="mt-0.5 flex shrink-0 self-start" {...markProps}><LogoMark className={cn("h-[1.375rem]", working && "animate-skeleton")} /></span>
       <div className="min-w-0 flex-1">
         <span className="sr-only">ProjectOS: </span>
         {children}

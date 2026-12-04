@@ -12,33 +12,41 @@ type CitationOptions = {
 
 type InlineRenderer = (value: string) => ReactNode[];
 
-const INLINE = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+`|\*[^*\n]+?\*|\[S\d{1,2}\]|(?<!!)\[[^\]]+\]\(https:\/\/[^)\s]+\))/gu;
+/** One or more citations in a row, with the space before them and the punctuation that closes them. */
+const CITATIONS = /^\s*((?:\[S\d{1,2}\]\s*)+)([.,;:!?)]*)$/u;
+const INLINE = /(\*\*[^*]+?\*\*|__[^_]+?__|`[^`]+`|\*[^*\n]+?\*|\s*\[S\d{1,2}\](?:\s*\[S\d{1,2}\])*[.,;:!?)]*|(?<!!)\[[^\]]+\]\(https:\/\/[^)\s]+\))/gu;
 
 function createInlineRenderer(text: string, { sources = [], openSourceId, onOpenSource }: CitationOptions): InlineRenderer {
   const numbers = numberCitations(text);
   const byNumber = new Map(sources.map((item) => [item.number, item.source]));
 
-  const renderInline: InlineRenderer = (value) => value
-    // Keep a citation on the same line as the words it supports.
-    .replace(/\s+(?=\[S\d{1,2}\])/gu, " ")
-    .split(INLINE).filter(Boolean).map((part, index) => {
-      const citation = part.match(/^\[(S\d{1,2})\]$/u);
-      if (citation) {
-        const number = numbers.get(citation[1])!;
-        const source = byNumber.get(number);
-        return <CitationMark active={Boolean(source) && source?.id === openSourceId} key={index} number={number} onOpen={source && onOpenSource ? () => onOpenSource(source.id) : undefined} source={source} />;
-      }
-      if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
-        return <strong className="font-semibold text-foreground" key={index}>{renderInline(part.slice(2, -2))}</strong>;
-      }
-      if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={index}>{renderInline(part.slice(1, -1))}</em>;
-      if (part.startsWith("`") && part.endsWith("`")) {
-        return <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-secondary-foreground" key={index}>{part.slice(1, -1)}</code>;
-      }
-      const link = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/u);
-      if (link) return <a className="font-medium text-brand underline underline-offset-3 hover:decoration-2" href={link[2]} key={index} rel="noreferrer" target="_blank">{link[1]}</a>;
-      return part;
-    });
+  const renderInline: InlineRenderer = (value) => value.split(INLINE).filter(Boolean).map((part, index) => {
+    const citations = part.match(CITATIONS);
+    if (citations) {
+      return (
+        // The no-break space ties the numbers to the word they support, so neither ends up alone on a line.
+        <span className="whitespace-nowrap" key={index}>
+          {index > 0 && <>&nbsp;</>}
+          {[...citations[1].matchAll(/S\d{1,2}/gu)].map(([label], position) => {
+            const number = numbers.get(label)!;
+            const source = byNumber.get(number);
+            return <CitationMark active={Boolean(source) && source?.id === openSourceId} key={position} number={number} onOpen={source && onOpenSource ? () => onOpenSource(source.id) : undefined} source={source} />;
+          })}
+          {citations[2]}
+        </span>
+      );
+    }
+    if ((part.startsWith("**") && part.endsWith("**")) || (part.startsWith("__") && part.endsWith("__"))) {
+      return <strong className="font-semibold text-foreground" key={index}>{renderInline(part.slice(2, -2))}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={index}>{renderInline(part.slice(1, -1))}</em>;
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.88em] text-secondary-foreground" key={index}>{part.slice(1, -1)}</code>;
+    }
+    const link = part.match(/^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/u);
+    if (link) return <a className="font-medium text-brand underline underline-offset-3 hover:decoration-2" href={link[2]} key={index} rel="noreferrer" target="_blank">{link[1]}</a>;
+    return part;
+  });
   return renderInline;
 }
 

@@ -1,5 +1,5 @@
 import { CircleCheck, FileText, MessageSquareText, Signpost } from "lucide-react";
-import { GoogleCalendarLogo, NotionLogo, WhatsAppLogo } from "@/components/brand/app-logos";
+import { GmailLogo, GoogleCalendarLogo, NotionLogo, WhatsAppLogo } from "@/components/brand/app-logos";
 import { cn } from "@/lib/cn";
 import type { SourceKind } from "./sources";
 
@@ -10,6 +10,7 @@ const icons = {
   document: FileText,
   notion: NotionLogo,
   whatsapp: WhatsAppLogo,
+  gmail: GmailLogo,
   "google-calendar": GoogleCalendarLogo,
 } satisfies Record<SourceKind, unknown>;
 

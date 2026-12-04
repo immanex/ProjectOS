@@ -13,6 +13,9 @@ describe("describeSource", () => {
     [{ title: "Permit", locator: "row in Launch tasks" }, { kind: "notion", label: "Notion entry", title: "Permit", place: "in Launch tasks" }],
     [{ url: "https://www.notion.so/abc", locator: "Week one" }, { kind: "notion", label: "Notion page", title: "Opening checklist", place: "Week one" }],
     [{ url: "https://mail.example.com/thread" }, { kind: "document", label: "Connected document", title: "Opening checklist", place: null }],
+    [{ title: "Dairy order", url: "https://mail.google.com/mail/u/0/#all/18c", locator: "Email message 18c, Email message 18d" }, { kind: "gmail", label: "Email conversation", title: "Dairy order", place: null }],
+    [{ title: "Riverside · native task report", locator: "authorized native task records" }, { kind: "task", label: "Task list", title: "Tasks in Riverside", place: null }],
+    [{ title: "Workspace · native task report", locator: "authorized native task records" }, { kind: "task", label: "Task list", title: "Tasks in this workspace", place: null }],
     [{ type: "decision" as const }, { kind: "decision", label: "Decision", title: "Opening checklist", place: null }],
   ])("describes %o", (overrides, expected) => {
     expect(describeSource(source(overrides))).toEqual(expected);

@@ -8,7 +8,7 @@ export type SourceReference = {
   locator: string | null;
 };
 
-export type SourceKind = "message" | "task" | "decision" | "notion" | "whatsapp" | "google-calendar" | "document";
+export type SourceKind = "message" | "task" | "decision" | "notion" | "whatsapp" | "gmail" | "google-calendar" | "document";
 
 export type SourceDescription = {
   kind: SourceKind;
@@ -25,12 +25,11 @@ const INTERNAL_LOCATORS = new Set([
   "live Google Calendar event", "live calendar report", "authorized indexed database rows", "imported chat message",
 ]);
 
-function isNotionUrl(url: string | null) {
-  if (!url) return false;
+function hostOf(url: string | null) {
   try {
-    return /(?:^|\.)notion\.(?:so|site|com)$/u.test(new URL(url).hostname);
+    return url ? new URL(url).hostname : "";
   } catch {
-    return false;
+    return "";
   }
 }
 
@@ -50,7 +49,15 @@ export function describeSource(source: Pick<SourceReference, "type" | "title" | 
     return { kind: "notion", label: "Notion database", title: source.title.replace(/ · structured report$/u, ""), place };
   }
   if (source.locator?.startsWith("row in ")) return { kind: "notion", label: "Notion entry", title: source.title, place: source.locator.replace(/^row in /u, "in ") };
-  if (isNotionUrl(source.url)) return { kind: "notion", label: "Notion page", title: source.title, place };
+  if (source.locator === "authorized native task records") {
+    const name = source.title.replace(/ · native task report$/u, "");
+    return { kind: "task", label: "Task list", title: name === "Workspace" ? "Tasks in this workspace" : `Tasks in ${name}`, place: null };
+  }
+  // Gmail locators are message IDs, so the conversation's subject is the only useful name.
+  if (hostOf(source.url) === "mail.google.com" || source.locator?.startsWith("Email message ")) {
+    return { kind: "gmail", label: "Email conversation", title: source.title, place: null };
+  }
+  if (/(?:^|\.)notion\.(?:so|site|com)$/u.test(hostOf(source.url))) return { kind: "notion", label: "Notion page", title: source.title, place };
   return { kind: "document", label: "Connected document", title: source.title, place };
 }
 

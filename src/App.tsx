@@ -1,8 +1,9 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthGuard } from "@/auth/auth-guard";
 import { useAuth } from "@/auth/auth-context";
 import { ConfigurationNotice } from "@/auth/configuration-notice";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { ConfirmHost } from "@/components/ui/confirm-host";
 import { PageLoading } from "@/components/ui/states";
 
@@ -28,40 +29,43 @@ const DesignSystemPage = import.meta.env.DEV ? lazy(() => import("@/dev/design-s
 
 export default function App() {
   const { configurationMissing } = useAuth();
+  const { pathname } = useLocation();
   if (configurationMissing) return <ConfigurationNotice />;
 
   return (
     <>
-      <Suspense fallback={<PageLoading>Opening ProjectOS</PageLoading>}>
-        <Routes>
-          <Route element={<AuthPage />}>
-            <Route path="/login" />
-            <Route path="/signup" />
-            <Route path="/forgot-password" />
-          </Route>
-          <Route path="/update-password" element={<UpdatePasswordPage />} />
-          <Route element={<AuthGuard landing={<LandingPage />} />}>
-            <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
-            <Route path="/integrations/google-calendar/callback" element={<GoogleCalendarCallbackPage />} />
-            <Route path="/integrations/google-gmail/callback" element={<GoogleGmailCallbackPage />} />
-            <Route path="/accept-invite" element={<AcceptInvitePage />} />
-            <Route element={<WorkspaceLayout />}>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/tasks" element={<MyTasksPage />} />
-              <Route path="/assistant" element={<AssistantPage />} />
-              <Route path="/knowledge" element={<KnowledgePage />} />
-              <Route path="/integrations" element={<IntegrationsPage />} />
-              <Route path="/activity" element={<ActivityPage />} />
-              <Route path="/team" element={<TeamPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/projects/:projectId" element={<Navigate to="overview" replace />} />
-              <Route path="/projects/:projectId/:tab" element={<ProjectPage />} />
+      <ErrorBoundary resetKey={pathname} scope="page">
+        <Suspense fallback={<PageLoading>Opening ProjectOS</PageLoading>}>
+          <Routes>
+            <Route element={<AuthPage />}>
+              <Route path="/login" />
+              <Route path="/signup" />
+              <Route path="/forgot-password" />
             </Route>
-          </Route>
-          {DesignSystemPage && <Route path="/design" element={<DesignSystemPage />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+            <Route path="/update-password" element={<UpdatePasswordPage />} />
+            <Route element={<AuthGuard landing={<LandingPage />} />}>
+              <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
+              <Route path="/integrations/google-calendar/callback" element={<GoogleCalendarCallbackPage />} />
+              <Route path="/integrations/google-gmail/callback" element={<GoogleGmailCallbackPage />} />
+              <Route path="/accept-invite" element={<AcceptInvitePage />} />
+              <Route element={<WorkspaceLayout />}>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/tasks" element={<MyTasksPage />} />
+                <Route path="/assistant" element={<AssistantPage />} />
+                <Route path="/knowledge" element={<KnowledgePage />} />
+                <Route path="/integrations" element={<IntegrationsPage />} />
+                <Route path="/activity" element={<ActivityPage />} />
+                <Route path="/team" element={<TeamPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/projects/:projectId" element={<Navigate to="overview" replace />} />
+                <Route path="/projects/:projectId/:tab" element={<ProjectPage />} />
+              </Route>
+            </Route>
+            {DesignSystemPage && <Route path="/design" element={<DesignSystemPage />} />}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
       <ConfirmHost />
     </>
   );
