@@ -41,6 +41,11 @@ export type BulkDiscoveryResult = {
   truncated: boolean;
 };
 
+export type DatabaseDiscoveryResult = {
+  pages: NotionKnowledgeResource[];
+  truncated: boolean;
+};
+
 const PAGE_LIMIT = 10_000;
 
 function safeResult<T extends { error?: string }>(data: unknown, error: unknown, fallback: string): T {
@@ -145,4 +150,48 @@ export async function discoverAllNotionPages(args: {
   }
 
   return { pages: [...pages.values()], databases: databases.size, failedDatabases, truncated };
+}
+
+/** Enumerate every accessible row in one selected Notion database. */
+export async function discoverNotionDatabasePages(args: {
+  workspaceId: string;
+  connectionId: string;
+  dataSourceId: string;
+  databaseTitle: string;
+  invoke: FunctionInvoker;
+  onProgress?: (progress: BulkDiscoveryProgress) => void;
+  pageLimit?: number;
+}): Promise<DatabaseDiscoveryResult> {
+  const pageLimit = args.pageLimit ?? PAGE_LIMIT;
+  const pages = new Map<string, NotionKnowledgeResource>();
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
+  let truncated = false;
+
+  do {
+    const { data, error } = await args.invoke({
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+      action: "browse",
+      dataSourceId: args.dataSourceId,
+      ...(cursor ? { cursor } : {}),
+    });
+    const response = safeResult<BrowseResponse>(data, error, "DATABASE_BROWSE_FAILED");
+    for (const page of response.items ?? []) {
+      if (page.kind !== "page" || pages.has(page.providerResourceId)) continue;
+      if (pages.size >= pageLimit) {
+        truncated = true;
+        break;
+      }
+      pages.set(page.providerResourceId, { ...page, connectionId: args.connectionId, databaseTitle: args.databaseTitle });
+    }
+
+    const nextCursor = response.nextCursor ?? null;
+    if (nextCursor && seenCursors.has(nextCursor)) throw new Error("DATABASE_BROWSE_CURSOR_REPEATED");
+    if (nextCursor) seenCursors.add(nextCursor);
+    cursor = truncated ? null : nextCursor;
+    args.onProgress?.({ phase: "browsing", pageCount: pages.size, databaseCount: 1, databaseTitle: args.databaseTitle });
+  } while (cursor);
+
+  return { pages: [...pages.values()], truncated };
 }

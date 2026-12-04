@@ -13,7 +13,7 @@ type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: s
 function knowledgeSearchPlans(question: string) {
   const plans = [{ query: question, weight: 0.5 }];
   const asksAboutTasks = /\b(?:tasks?|action items?)\b/iu.test(question);
-  const asksForUnfinished = /\b(?:open|unfinished|incomplete|outstanding|remaining|left|still|pending|to[- ]?do|not done|not completed)\b/iu.test(question);
+  const asksForUnfinished = /\b(?:open|unfinished|incomplete|outstanding|remaining|left|still|pending|to[- ]?do|not done|not completed|not\s+(?:yet\s+)?(?:started|begun)|unstarted|has(?:n't| not) started)\b/iu.test(question);
   if (asksAboutTasks && asksForUnfinished) {
     ["in progress", "not started", "to do", "todo", "in review", "pending", "open", "blocked"]
       .forEach((query) => plans.push({ query, weight: 4 }));
