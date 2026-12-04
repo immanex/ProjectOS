@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   databaseIndexIsComplete,
+  databaseTitle,
+  needsKnowledgeChunkSearch,
   planStructuredKnowledgeQuestion,
   selectAuthorizedKnowledgeDatabases,
   structuredRowsForContext,
@@ -22,6 +24,13 @@ const catalog: AuthorizedKnowledgeDatabase[] = [
 ];
 
 describe("structured knowledge planning", () => {
+  it("keeps precise task answers on structured rows and simplifies source names", () => {
+    const plan = planStructuredKnowledgeQuestion("Which tasks are not started?");
+    expect(needsKnowledgeChunkSearch(plan, true)).toBe(false);
+    expect(needsKnowledgeChunkSearch(plan, false)).toBe(true);
+    expect(needsKnowledgeChunkSearch(planStructuredKnowledgeQuestion("Summarize the project"), true)).toBe(true);
+    expect(databaseTitle("ProjectOS Tasks. · ProjectOS Tasks.")).toBe("ProjectOS Tasks.");
+  });
   it("routes exact status and priority questions to a database row filter", () => {
     const plan = planStructuredKnowledgeQuestion("Which high-priority tasks have not started in ProjectOS Tasks?");
     expect(plan).toMatchObject({

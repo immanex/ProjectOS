@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoundedQuestionContext, eventFrame, parseAIProposals, parseSseDataFrame, type AIContextRecord, type AIExtractionMessage } from "./ai-core.ts";
+import { buildBoundedQuestionContext, citedContextRecords, eventFrame, parseAIProposals, parseSseDataFrame, type AIContextRecord, type AIExtractionMessage } from "./ai-core.ts";
 import { buildAIProviderRequest, isAIReasoningEffort, resolveAIReasoningEffort } from "./ai-provider.ts";
 
 describe("AI provider chat requests", () => {
@@ -84,6 +84,14 @@ const records: AIContextRecord[] = [
 ];
 
 describe("bounded AI context", () => {
+  it("returns only sources actually cited in the generated answer", () => {
+    const records: AIContextRecord[] = [
+      { id: "task-a", type: "knowledge", title: "Design homepage", excerpt: "Not started", created_at: "2026-12-04", citation_id: "S1" },
+      { id: "unrelated", type: "knowledge", title: "Industrial Costs", excerpt: "Completed", created_at: "2026-12-04", citation_id: "S2" },
+    ];
+    expect(citedContextRecords("Design homepage is open [S1].", records)).toEqual([records[0]]);
+    expect(citedContextRecords("No citations", records)).toEqual([]);
+  });
   it("ranks relevant project records and keeps prompt injection content as untrusted JSON data", () => {
     const hostile: AIContextRecord = {
       id: "message-4",

@@ -1,9 +1,11 @@
 import { authorizeUser, getCorsHeaders, getProviderConfig, isUuid, jsonResponse, optionsResponse, readJsonBody, streamResponse } from "../_shared/ai.ts";
-import { buildBoundedQuestionContext, eventFrame, parseSseDataFrame, type AIContextRecord } from "../_shared/ai-core.ts";
+import { buildBoundedQuestionContext, citedContextRecords, eventFrame, parseSseDataFrame, type AIContextRecord } from "../_shared/ai-core.ts";
 import { buildAIProviderRequest } from "../_shared/ai-provider.ts";
 import {
   databaseIndexIsComplete,
+  databaseTitle,
   formatKnowledgeGroups,
+  needsKnowledgeChunkSearch,
   planStructuredKnowledgeQuestion,
   selectAuthorizedKnowledgeDatabases,
   structuredRowsForContext,
@@ -106,7 +108,7 @@ async function loadStructuredKnowledgeRecords(
 
     let statusGroups: KnowledgeGroup[] = [];
     let priorityGroups: KnowledgeGroup[] = [];
-    if (plan.report || plan.taskQuestion) {
+    if ((plan.report || plan.taskQuestion) && plan.filterKind === "all" && plan.priorityValues.length === 0) {
       const [statusResult, priorityResult] = await Promise.all([
         client.rpc("aggregate_authorized_knowledge_rows", {
           p_workspace_id: workspaceId, p_project_id: projectId,
@@ -127,13 +129,13 @@ async function loadStructuredKnowledgeRecords(
         throw new StructuredKnowledgeError("STRUCTURED_INDEX_CHANGED", 409);
       }
     }
-    const safeName = database.display_name.slice(0, 300);
+    const safeName = databaseTitle(database.display_name).slice(0, 300);
     const formatted = structuredRowsForContext(rows, Math.min(14_000, Math.max(2_000, Math.floor(maxInputBytes * 0.5))));
     const complete = !plan.countOnly && rows.length === totalCount && formatted.complete;
     const lines = [
       `Database: ${safeName}`,
       `Exact matching row count in the authorized index: ${totalCount}.`,
-      `Total indexed rows you may read in this database: ${visibleRows}.`,
+      plan.filterKind === "all" ? `Total indexed rows you may read in this database: ${visibleRows}.` : "",
       `Filter: ${plan.filterKind}${plan.filterValues.length ? ` = ${plan.filterValues.join(", ")}` : ""}${plan.priorityValues.length ? `; priority = ${plan.priorityValues.join(", ")}` : ""}${plan.filterDate ? `; date = ${plan.filterDate}` : ""}.`,
       statusGroups.length ? `Complete status counts for authorized indexed rows: ${formatKnowledgeGroups(statusGroups)}.` : "",
       priorityGroups.length ? `Complete priority counts for authorized indexed rows: ${formatKnowledgeGroups(priorityGroups)}.` : "",
@@ -396,10 +398,13 @@ Deno.serve(async (request) => {
     );
   }
   try {
-    records.push(...await loadStructuredKnowledgeRecords(
+    const structuredRecords = await loadStructuredKnowledgeRecords(
       client, workspaceId, projectId, question, conversation, provider.maxInputBytes,
-    ));
-    records.push(...await loadKnowledgeRecords(client, workspaceId, projectId, question, conversation));
+    );
+    records.push(...structuredRecords);
+    if (needsKnowledgeChunkSearch(planStructuredKnowledgeQuestion(question), structuredRecords.length > 0)) {
+      records.push(...await loadKnowledgeRecords(client, workspaceId, projectId, question, conversation));
+    }
   } catch (error) {
     if (error instanceof StructuredKnowledgeError) {
       return jsonResponse(request, { code: error.code, databaseName: error.databaseName }, error.status);
@@ -428,15 +433,6 @@ Deno.serve(async (request) => {
     return jsonResponse(request, { code: "AI_TEMPORARILY_UNAVAILABLE" }, 502);
   }
 
-  const sources = context.records.map(({ id, type, title, excerpt, citation_id, url, locator }) => ({
-    id,
-    type,
-    title: title.slice(0, 200),
-    excerpt: excerpt.slice(0, 1_000),
-    citation_id,
-    url: url ?? null,
-    locator: locator ?? null,
-  }));
   const encoder = new TextEncoder();
   const maxOutputBytes = provider.maxOutputTokens * 4;
   let upstreamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -444,6 +440,7 @@ Deno.serve(async (request) => {
     async start(controller) {
       let buffer = "";
       let sentBytes = 0;
+      let answer = "";
       let finished = false;
       const decoder = new TextDecoder();
       const emit = (event: string, value: unknown) => controller.enqueue(encoder.encode(eventFrame(event, value)));
@@ -459,7 +456,7 @@ Deno.serve(async (request) => {
           if (remaining <= 0) { finished = true; continue; }
           const bytes = encoder.encode(content);
           const delta = bytes.byteLength <= remaining ? content : new TextDecoder().decode(bytes.slice(0, remaining));
-          if (delta) { sentBytes += encoder.encode(delta).byteLength; emit("token", { delta }); }
+          if (delta) { sentBytes += encoder.encode(delta).byteLength; answer += delta; emit("token", { delta }); }
           if (bytes.byteLength > remaining) finished = true;
         }
       };
@@ -477,6 +474,14 @@ Deno.serve(async (request) => {
         }
         if (buffer && !finished) handleFrame(buffer);
         if (finished) await reader.cancel().catch(() => undefined);
+        const sources = citedContextRecords(answer, context.records)
+          .map(({ id, type, title, excerpt, citation_id, url, locator }) => ({
+            id, type, title: title.slice(0, 200),
+            excerpt: locator === "authorized indexed database rows"
+              ? excerpt.split("\n").slice(0, 4).join("\n").slice(0, 500)
+              : excerpt.slice(0, 1_000),
+            citation_id, url: url ?? null, locator: locator ?? null,
+          }));
         emit("sources", { sources });
         emit("done", {});
         controller.close();

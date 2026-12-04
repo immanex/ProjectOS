@@ -50,8 +50,12 @@ function normalized(value: string) {
   return value.toLocaleLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function databaseTitle(value: string) {
+export function databaseTitle(value: string) {
   return value.split(/\s+[·/]\s+/u, 1)[0].trim();
+}
+
+export function needsKnowledgeChunkSearch(plan: StructuredKnowledgePlan, hasStructuredRows: boolean) {
+  return !hasStructuredRows || !(plan.countOnly || plan.taskQuestion && plan.filterKind !== "all");
 }
 
 export function planStructuredKnowledgeQuestion(question: string): StructuredKnowledgePlan {
@@ -117,7 +121,7 @@ export function selectAuthorizedKnowledgeDatabases(
   });
   const best = Math.max(0, ...scored.map((item) => item.score));
   if (best > 0) return scored.filter((item) => item.score === best).map((item) => item.database);
-  return catalog.length === 1 ? catalog : [];
+  return plan.taskQuestion && catalog.length === 1 ? catalog : [];
 }
 
 function safeFieldText(value: string) {

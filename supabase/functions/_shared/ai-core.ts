@@ -10,6 +10,11 @@ export type AIContextRecord = {
   locator?: string | null;
   retrieval_score?: number;
 };
+
+export function citedContextRecords(answer: string, records: AIContextRecord[]) {
+  const labels = new Set([...answer.matchAll(/\[(S\d+)\]/gu)].map((match) => match[1]));
+  return records.filter((record) => record.citation_id && labels.has(record.citation_id));
+}
 export type AIExtractionMessage = { id: string; body: string; project_sequence: number; created_at: string };
 export type AIExtractionParticipant = { id: string; display_name: string };
 export type AIExtractedProposal = {
