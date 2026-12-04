@@ -68,6 +68,32 @@ async function failJob(context: NonNullable<Awaited<ReturnType<typeof getNotionR
   });
 }
 
+async function databaseTitleForResource(context: NonNullable<Awaited<ReturnType<typeof getNotionResourceContext>>>) {
+  const { data: pageResource, error: pageResourceError } = await context.service.from("integration_resources")
+    .select("container_resource_id")
+    .eq("id", context.resource.id)
+    .eq("workspace_id", context.workspaceId)
+    .maybeSingle();
+  const containerId = pageResource?.container_resource_id;
+  if (pageResourceError || typeof containerId !== "string" || !containerId) return null;
+
+  const { data: sourceResource, error: sourceResourceError } = await context.service.from("integration_resources")
+    .select("display_name")
+    .eq("connection_id", context.connectionId)
+    .eq("resource_kind", "notion_data_source")
+    .eq("provider_resource_id", containerId)
+    .maybeSingle();
+  if (sourceResourceError || typeof sourceResource?.display_name !== "string") return null;
+  const name = sourceResource.display_name.split(/\s[·/]\s/u, 1)[0].trim();
+  return name ? name.slice(0, 240) : null;
+}
+
+function qualifyPageTitle(title: string, databaseTitle: string | null) {
+  if (!databaseTitle) return title;
+  const suffix = ` · ${databaseTitle}`;
+  return `${title.slice(0, Math.max(1, 300 - suffix.length))}${suffix}`.slice(0, 300);
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return optionsResponse(request);
   if (request.method !== "POST") return jsonResponse(request, { error: "METHOD_NOT_ALLOWED" }, 405);
@@ -111,8 +137,13 @@ Deno.serve(async (request) => {
       );
     }, { maxDepth: 8, maxBlocks: 2_000, maxPages: 120 });
 
-    const title = pageTitle(page);
-    const segments = [...notionPagePropertySegments(context.resource.provider_resource_id, page.properties ?? {}), ...blockSegments];
+    const title = qualifyPageTitle(pageTitle(page), await databaseTitleForResource(context));
+    const propertySegments = notionPagePropertySegments(context.resource.provider_resource_id, page.properties ?? {});
+    const propertyText = propertySegments.map((segment) => segment.text).join("\n");
+    const segments = [
+      ...(propertyText ? [{ blockId: context.resource.provider_resource_id, blockType: "database properties", text: propertyText }] : []),
+      ...blockSegments,
+    ];
     if (segments.length === 0 && title) {
       segments.push({ blockId: context.resource.provider_resource_id, blockType: "page_title", text: title });
     }

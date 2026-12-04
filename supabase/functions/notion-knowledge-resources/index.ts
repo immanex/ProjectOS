@@ -145,7 +145,7 @@ async function discover(
   if (pageItems.length + sourceItems.length > 200) throw new Error("RESOURCE_PAGE_LIMIT_EXCEEDED");
   const catalog = await registerResources(context, [
     ...pageItems.map(({ resource }) => resource),
-    ...(!compact ? sourceItems.map(({ resource }) => resource) : []),
+    ...sourceItems.map(({ resource }) => resource),
   ]);
   const byKey = new Map(catalog.map((item) => [`${item.resource_kind}:${item.provider_resource_id}`, item]));
   const items = [

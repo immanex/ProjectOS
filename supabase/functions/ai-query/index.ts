@@ -6,17 +6,47 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.120.0";
 type MessageRow = { id: string; project_id: string; body: string; project_sequence: number; created_at: string };
 type TaskRow = { id: string; project_id: string; title: string; description: string | null; status: string; priority: string; deadline: string | null; created_at: string };
 type DecisionRow = { id: string; project_id: string; title: string; rationale: string; created_at: string };
-type KnowledgeChunkRow = { id: string; document_id: string; content: string; created_at: string };
+type KnowledgeChunkRow = { id: string; document_id: string; content: string; created_at: string; relevance: number };
+type RankedKnowledgeChunk = KnowledgeChunkRow & { retrieval_score: number };
+type KnowledgeReferenceRow = { chunk_id: string; title: string; canonical_url: string | null; locator: string | null };
+
+function knowledgeSearchPlans(question: string) {
+  const plans = [{ query: question, weight: 0.5 }];
+  const asksAboutTasks = /\b(?:tasks?|action items?)\b/iu.test(question);
+  const asksForUnfinished = /\b(?:open|unfinished|incomplete|outstanding|remaining|left|still|pending|to[- ]?do|not done|not completed)\b/iu.test(question);
+  if (asksAboutTasks && asksForUnfinished) {
+    ["in progress", "not started", "to do", "todo", "in review", "pending", "open", "blocked"]
+      .forEach((query) => plans.push({ query, weight: 4 }));
+  } else if (asksAboutTasks) {
+    plans.push({ query: "task", weight: 1 });
+  }
+  return plans.filter((plan, index) => plans.findIndex((candidate) => candidate.query.toLocaleLowerCase() === plan.query.toLocaleLowerCase()) === index);
+}
 
 async function loadKnowledgeRecords(client: SupabaseClient, workspaceId: string, projectId: string | null, question: string): Promise<AIContextRecord[]> {
-  const { data: chunkData, error: chunkError } = await client.rpc("search_knowledge_chunks", {
-    p_workspace_id: workspaceId,
-    p_project_id: projectId,
-    p_query: question,
-    p_limit: 30,
-  });
-  if (chunkError) throw new Error("KNOWLEDGE_CONTEXT_UNAVAILABLE");
-  const chunks = (chunkData ?? []) as KnowledgeChunkRow[];
+  const plans = knowledgeSearchPlans(question);
+  const searchResults = await Promise.all(plans.map(async (plan) => ({
+    plan,
+    result: await client.rpc("search_knowledge_chunks", {
+      p_workspace_id: workspaceId,
+      p_project_id: projectId,
+      p_query: plan.query,
+      p_limit: 30,
+    }),
+  })));
+  if (searchResults.some(({ result }) => result.error)) throw new Error("KNOWLEDGE_CONTEXT_UNAVAILABLE");
+
+  const chunksById = new Map<string, RankedKnowledgeChunk>();
+  for (const { plan, result } of searchResults) {
+    for (const row of (result.data ?? []) as KnowledgeChunkRow[]) {
+      const retrievalScore = plan.weight + Math.max(0, Number(row.relevance) || 0);
+      const current = chunksById.get(row.id);
+      if (!current || retrievalScore > current.retrieval_score) {
+        chunksById.set(row.id, { ...row, retrieval_score: retrievalScore });
+      }
+    }
+  }
+  const chunks = [...chunksById.values()].sort((a, b) => b.retrieval_score - a.retrieval_score || b.created_at.localeCompare(a.created_at)).slice(0, 120);
   if (chunks.length === 0) return [];
 
   const chunkIds = chunks.map((row) => row.id);
@@ -27,19 +57,32 @@ async function loadKnowledgeRecords(client: SupabaseClient, workspaceId: string,
   ]);
   if (documentsResult.error || referencesResult.error) throw new Error("KNOWLEDGE_CITATIONS_UNAVAILABLE");
   const documents = new Map((documentsResult.data ?? []).map((row) => [row.id, row]));
-  const references = new Map((referencesResult.data ?? []).map((row) => [row.chunk_id, row]));
-  return chunks.flatMap((chunk) => {
+  const references = new Map<string, KnowledgeReferenceRow>((referencesResult.data ?? []).map((row) => [row.chunk_id, row]));
+  const byDocument = new Map<string, { chunks: Array<{ chunk: RankedKnowledgeChunk; reference: KnowledgeReferenceRow }>; retrieval_score: number }>();
+  for (const chunk of chunks) {
     const document = documents.get(chunk.document_id);
     const reference = references.get(chunk.id);
-    if (!document || !reference) return [];
+    if (!document || !reference) continue;
+    const group = byDocument.get(chunk.document_id) ?? { chunks: [], retrieval_score: 0 };
+    if (group.chunks.length < 6) group.chunks.push({ chunk, reference });
+    group.retrieval_score = Math.max(group.retrieval_score, chunk.retrieval_score);
+    byDocument.set(chunk.document_id, group);
+  }
+
+  return [...byDocument.entries()].flatMap(([documentId, group]) => {
+    const document = documents.get(documentId);
+    if (!document || group.chunks.length === 0) return [];
+    const primaryReference = group.chunks[0].reference;
+    const locators = [...new Set(group.chunks.map(({ reference }) => reference.locator).filter((locator): locator is string => Boolean(locator)))];
     return [{
-      id: chunk.id,
+      id: group.chunks[0].chunk.id,
       type: "knowledge" as const,
-      title: String(reference.title || document.title).slice(0, 300),
-      excerpt: chunk.content.slice(0, 2_000),
+      title: String(primaryReference.title || document.title).slice(0, 300),
+      excerpt: group.chunks.map(({ chunk }) => chunk.content).join("\n").slice(0, 2_000),
       created_at: document.indexed_at,
-      url: reference.canonical_url || document.canonical_url,
-      locator: reference.locator,
+      url: primaryReference.canonical_url || document.canonical_url,
+      locator: locators.length ? locators.slice(0, 3).join(", ").slice(0, 300) : null,
+      retrieval_score: group.retrieval_score,
     }];
   });
 }
