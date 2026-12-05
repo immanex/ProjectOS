@@ -18,7 +18,7 @@ export function RecentActions({ actions, onCheck }: RecentActionsProps) {
     <section aria-labelledby={headingId} className="mt-7">
       <div className="flex items-baseline justify-between gap-3 px-2.5">
         <h2 className="text-xs font-semibold text-subtle-foreground" id={headingId}>Recent actions</h2>
-        <Link className="rounded-sm text-xs font-semibold text-brand hover:underline" to="/activity">See all</Link>
+        <Link className="rounded-sm text-xs font-semibold text-brand hover:underline" to="/activity?view=actions">See all</Link>
       </div>
       <ul className="mt-1.5 space-y-0.5">
         {actions.map((action) => (

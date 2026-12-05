@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { GoogleCalendarLogo, NotionLogo } from "@/components/brand/app-logos";
+import { MetaList } from "@/components/ui/meta-list";
 import { Status } from "@/components/ui/status";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { cn } from "@/lib/cn";
@@ -13,7 +14,7 @@ export function ActionAppLogo({ app, className }: { app: ActionApp; className?: 
 
 type ActionRowProps = {
   action: ActionRecord;
-  /** More about it, after the time: who asked, or which project. */
+  /** More facts about it, after the time: which project, or who asked. Pass several in a fragment. */
   meta?: ReactNode;
   /** Replaces the link to the finished result, for actions that still need something. */
   control?: ReactNode;
@@ -33,11 +34,11 @@ export function ActionRow({ action, meta, control, footer, className }: ActionRo
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium wrap-anywhere">{action.title}</p>
         {action.startsAt && <p className="text-13 text-muted-foreground">{eventTime(action.startsAt, null)}</p>}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-13 text-subtle-foreground">
+        <MetaList className="mt-0.5 text-13 text-subtle-foreground">
           <Status tone={tone}>{label}</Status>
           <TimeAgo value={action.createdAt} />
           {meta}
-        </p>
+        </MetaList>
         {reason && <p className="mt-0.5 text-13 text-pretty text-muted-foreground">{reason}</p>}
         {footer && <div className="mt-2">{footer}</div>}
       </div>

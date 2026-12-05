@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { List, Section } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { SkeletonList } from "@/components/ui/states";
 import { ProjectDot } from "@/projects/project-dot";
 import { Due } from "@/projects/task-parts";
@@ -31,11 +32,10 @@ export function YourTasks({ tasks, loading, failed, projectsById }: YourTasksPro
               <li key={task.id}>
                 <Link className="block px-4 py-3 transition-colors hover:bg-muted/60 sm:px-5" to={`/projects/${task.project_id}/tasks`}>
                   <p className="text-sm font-medium wrap-anywhere">{task.title}</p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
+                  <MetaList className="mt-0.5 text-13 text-muted-foreground">
                     {project && <span className="inline-flex min-w-0 items-center gap-1.5"><ProjectDot color={project.color} />{project.name}</span>}
-                    {project && task.deadline && <span aria-hidden="true">·</span>}
                     {task.deadline && <Due deadline={task.deadline} />}
-                  </p>
+                  </MetaList>
                 </Link>
               </li>
             );

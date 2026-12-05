@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { List } from "@/components/ui/card";
 import { confirmAction } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
 import { TimeAgo } from "@/components/ui/time-ago";
@@ -96,10 +97,10 @@ export default function ProjectDecisionsTab({ currentUserId }: { currentUserId: 
                         </span>
                       </Link>
                     )}
-                    <p className="mt-3 flex flex-wrap items-center gap-x-1.5 text-xs text-subtle-foreground">
-                      <Avatar name={author} size="xs" /><span className="ml-0.5">{decision.author_id === currentUserId ? "You" : author}</span>
-                      <span aria-hidden="true">·</span><TimeAgo value={decision.created_at} />
-                    </p>
+                    <MetaList className="mt-3 text-xs text-subtle-foreground">
+                      <span className="inline-flex items-center gap-2"><Avatar name={author} size="xs" />{decision.author_id === currentUserId ? "You" : author}</span>
+                      <TimeAgo value={decision.created_at} />
+                    </MetaList>
                   </article>
                   {canDelete && (
                     <DropdownMenu>

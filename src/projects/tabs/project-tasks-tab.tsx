@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { List } from "@/components/ui/card";
 import { confirmAction } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
@@ -224,18 +225,16 @@ function TaskRow({ task, assignee, you, editable, active, onStatus, onDelete }: 
       <div className="min-w-0 flex-1">
         <p className={cn("text-sm font-medium wrap-anywhere", done && "text-muted-foreground line-through decoration-border-strong")}>{task.title}</p>
         {task.description && <p className="mt-0.5 line-clamp-2 text-13 text-pretty whitespace-pre-line text-muted-foreground">{task.description}</p>}
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-muted-foreground">
+        <MetaList className="mt-1.5 text-13 text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             {assignee ? <><Avatar name={assignee} size="xs" />{you ? "You" : assignee}</> : "Not assigned"}
           </span>
-          {task.deadline && <><span aria-hidden="true">·</span><Due deadline={task.deadline} done={done} /></>}
+          {task.deadline && <Due deadline={task.deadline} done={done} />}
           {task.priority !== "medium" && !done && (
-            <><span aria-hidden="true">·</span><span className={cn(task.priority === "high" && "font-medium text-warning")}>{task.priority === "high" ? "High priority" : "Low priority"}</span></>
+            <span className={cn(task.priority === "high" && "font-medium text-warning")}>{task.priority === "high" ? "High priority" : "Low priority"}</span>
           )}
-          {task.is_external && (
-            <><span aria-hidden="true">·</span>{sync ? <Status tone={sync.tone}>{sync.label}</Status> : <span className="inline-flex items-center gap-1.5"><NotionLogo className="size-3.5" />In Notion</span>}</>
-          )}
-        </p>
+          {task.is_external && (sync ? <Status tone={sync.tone}>{sync.label}</Status> : <span className="inline-flex items-center gap-1.5"><NotionLogo className="size-3.5" />In Notion</span>)}
+        </MetaList>
       </div>
 
       {canChange && (

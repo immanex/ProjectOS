@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { List, Section } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { SkeletonList } from "@/components/ui/states";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { ProjectDot } from "@/projects/project-dot";
@@ -32,12 +33,11 @@ export function DecisionList({ decisions, loading, failed, projectsById }: Decis
                 <Link className="block px-4 py-3.5 transition-colors hover:bg-muted/60 sm:px-5" to={`/projects/${decision.project_id}/decisions`}>
                   <p className="text-sm font-medium wrap-anywhere">{decision.title}</p>
                   {decision.rationale && <p className="mt-0.5 line-clamp-2 text-13 text-pretty text-muted-foreground">{decision.rationale}</p>}
-                  <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-subtle-foreground">
+                  <MetaList className="mt-2 text-xs text-subtle-foreground">
                     {project && <span className="inline-flex items-center gap-1.5"><ProjectDot color={project.color} />{project.name}</span>}
-                    {project && <span aria-hidden="true">·</span>}
-                    {decision.author && <><span>{decision.author}</span><span aria-hidden="true">·</span></>}
+                    {decision.author && <span>{decision.author}</span>}
                     <TimeAgo value={decision.created_at} />
-                  </p>
+                  </MetaList>
                 </Link>
               </li>
             );

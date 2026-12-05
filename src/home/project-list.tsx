@@ -2,6 +2,7 @@ import { ChevronRight, Lock, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { List, Section } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { count } from "@/lib/format";
@@ -46,10 +47,10 @@ export function ProjectList({ projects, work, loading, onCreate }: ProjectListPr
                       {project.visibility === "private" && <><Lock aria-hidden="true" className="size-3.5 shrink-0 text-subtle-foreground" /><span className="sr-only">(private)</span></>}
                     </p>
                     {work && (
-                      <p className="flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
-                        {counts.open === 0 ? "No open tasks" : count(counts.open, "open task")}
-                        {counts.overdue > 0 && <><span aria-hidden="true">·</span><Status tone="danger">{counts.overdue} overdue</Status></>}
-                      </p>
+                      <MetaList className="text-13 text-muted-foreground">
+                        <span>{counts.open === 0 ? "No open tasks" : count(counts.open, "open task")}</span>
+                        {counts.overdue > 0 && <Status tone="danger">{counts.overdue} overdue</Status>}
+                      </MetaList>
                     )}
                   </div>
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-subtle-foreground transition-transform group-hover:translate-x-0.5" />

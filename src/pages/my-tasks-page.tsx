@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/auth-context";
 import { Button } from "@/components/ui/button";
 import { List } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
@@ -147,15 +148,15 @@ function MyTaskRow({ task, project, onStatus }: { task: MyTask; project: Project
           {task.title}
         </Link>
         {task.description && <p className="mt-0.5 line-clamp-2 text-13 text-pretty whitespace-pre-line text-muted-foreground">{task.description}</p>}
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-muted-foreground">
+        <MetaList className="mt-1.5 text-13 text-muted-foreground">
           <span className="inline-flex min-w-0 items-center gap-1.5"><ProjectDot color={project?.color ?? null} /><span className="truncate">{project?.name ?? "A project"}</span></span>
-          {archived && <><span aria-hidden="true">·</span><span>Archived</span></>}
-          {midway && <><span aria-hidden="true">·</span><span>{statusLabels[task.status]}</span></>}
-          {task.deadline && <><span aria-hidden="true">·</span><Due deadline={task.deadline} done={done} /></>}
+          {archived && <span>Archived</span>}
+          {midway && <span>{statusLabels[task.status]}</span>}
+          {task.deadline && <Due deadline={task.deadline} done={done} />}
           {task.priority !== "medium" && !done && (
-            <><span aria-hidden="true">·</span><span className={cn(task.priority === "high" && "font-medium text-warning")}>{task.priority === "high" ? "High priority" : "Low priority"}</span></>
+            <span className={cn(task.priority === "high" && "font-medium text-warning")}>{task.priority === "high" ? "High priority" : "Low priority"}</span>
           )}
-        </p>
+        </MetaList>
       </div>
     </li>
   );

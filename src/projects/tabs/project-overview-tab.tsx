@@ -6,6 +6,7 @@ import { NotionLogo, WhatsAppLogo } from "@/components/brand/app-logos";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { List, Section } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
@@ -97,12 +98,11 @@ export default function ProjectOverviewTab() {
                     <TaskStatusIcon className="mt-0.5" status={task.status} />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium wrap-anywhere">{task.title}</span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
+                      <MetaList className="mt-0.5 text-13 text-muted-foreground">
                         <span>{statusLabels[task.status]}</span>
-                        <span aria-hidden="true">·</span>
                         <span>{task.assignee_id ? nameOf(task.assignee_id) : "Unassigned"}</span>
-                        {task.deadline && <><span aria-hidden="true">·</span><Due deadline={task.deadline} /></>}
-                      </span>
+                        {task.deadline && <Due deadline={task.deadline} />}
+                      </MetaList>
                     </span>
                   </Link>
                 </li>
@@ -125,9 +125,10 @@ export default function ProjectOverviewTab() {
                   <Link className={row} to={tab("decisions")}>
                     <p className="text-sm font-medium wrap-anywhere">{decision.title}</p>
                     {decision.rationale && <p className="mt-0.5 line-clamp-2 text-13 text-pretty text-muted-foreground">{decision.rationale}</p>}
-                    <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-subtle-foreground">
-                      <span>{nameOf(decision.author_id)}</span><span aria-hidden="true">·</span><TimeAgo value={decision.created_at} />
-                    </p>
+                    <MetaList className="mt-2 text-xs text-subtle-foreground">
+                      <span>{nameOf(decision.author_id)}</span>
+                      <TimeAgo value={decision.created_at} />
+                    </MetaList>
                   </Link>
                 </li>
               ))}

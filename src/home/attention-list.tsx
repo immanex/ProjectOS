@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { List, ListRow, Section } from "@/components/ui/card";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
@@ -59,10 +60,10 @@ export function AttentionList({ items, loading, failed, onRetry, retrying }: Att
               <Mark className="max-sm:self-start" mark={item.mark} />
               <div>
                 <p className="text-sm font-medium wrap-anywhere">{item.title}</p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
+                <MetaList className="mt-0.5 text-13 text-muted-foreground">
                   <Status tone={item.tone}>{item.status}</Status>
-                  {item.detail && <><span aria-hidden="true" className="max-sm:hidden">·</span><span className="max-sm:basis-full">{item.detail}</span></>}
-                </p>
+                  {item.detail && <span>{item.detail}</span>}
+                </MetaList>
               </div>
               <Link
                 aria-label={`${item.label}, ${item.title}`}

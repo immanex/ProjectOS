@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { List } from "@/components/ui/card";
 import { confirmAction } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
 import { EmptyState, ErrorState, LoadingLine, SkeletonList } from "@/components/ui/states";
 import { TimeAgo } from "@/components/ui/time-ago";
@@ -265,12 +266,11 @@ export default function ProjectFilesTab() {
                   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-brand"><Icon aria-hidden="true" className="size-4.5" /></span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium" title={file.original_name}>{file.original_name}</p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
+                    <MetaList className="mt-0.5 text-13 text-muted-foreground">
                       <span>{kindOf(file.verified_mime_type)}, {fileSize(file.size_bytes)}</span>
-                      <span aria-hidden="true">·</span>
-                      {uploader && <><span>{uploader}</span><span aria-hidden="true">·</span></>}
+                      {uploader && <span>{uploader}</span>}
                       <TimeAgo value={file.created_at} />
-                    </p>
+                    </MetaList>
                   </div>
                   <Button
                     aria-label={`Download ${file.original_name}`}
