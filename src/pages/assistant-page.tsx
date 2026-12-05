@@ -1,32 +1,59 @@
-import { ArrowRight, Sparkles } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AIQuestionPanel } from "@/ai/ai-question-panel";
+import { ScopePicker } from "@/ai/scope-picker";
+import { PageSkeleton } from "@/components/ui/states";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
+/** Home hands its question over in the navigation state, so it never lands in the address bar or history. */
+function questionFrom(state: unknown) {
+  if (typeof state !== "object" || state === null || !("question" in state)) return undefined;
+  return typeof state.question === "string" && state.question.trim() ? state.question : undefined;
+}
+
 export default function AssistantPage() {
-  const { workspace, projects, loading } = useWorkspace();
-  const availableProjects = projects.filter((project) => project.status === "active");
+  const { workspace, projects, role, loading } = useWorkspace();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const projectParam = searchParams.get("project");
+  const activeProjects = projects.filter((project) => project.status === "active");
+  const project = projectParam ? activeProjects.find((candidate) => candidate.id === projectParam) ?? null : null;
+
+  // Until projects load, a project in the address can't be told apart from one you can't open.
+  if (!workspace || (projectParam && loading)) return <PageSkeleton />;
+  if (projectParam && !project) return <Navigate replace state={location.state} to="/assistant" />;
+
+  const canManage = role === "owner" || role === "admin";
+  const disabledReason = workspace.assistant_disabled
+    ? <>The assistant is turned off for this workspace. {canManage ? <>You can turn it on in <Link className="font-semibold text-brand hover:underline" to="/settings">Settings</Link>.</> : "An owner or admin can turn it on in Settings."}</>
+    : undefined;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <section className="mb-1"><p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">ProjectOS AI</p><h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">AI Assistant</h1><p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Ask across your workspace or open a project for a focused answer. Answers cite authorized sources and separate facts, inferences, and recommendations.</p></section>
-      {workspace && <AIQuestionPanel
-        description="Uses workspace messages, tasks, decisions, and the Notion pages you can access. Project-only pages remain scoped to their project audience."
-        disabledReason={workspace.assistant_disabled ? "The assistant is disabled for this workspace" : undefined}
-        scope={{ workspace_id: workspace.id }}
-        suggestions={["Summarize current priorities", "What decisions have changed recently?", "What does our connected knowledge say about the launch?"]}
-        title="Ask across the workspace"
-      />}
-      <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-        <header className="border-b border-[#27344a] px-5 py-4"><h2 className="text-sm font-bold text-[#eff4ff]">Project assistants</h2><p className="mt-1 text-xs text-[#8190a9]">Choose a project to narrow retrieval to its authorized records.</p></header>
-        <div className="p-5">
-          {loading && <p className="text-sm text-[#8c9ab2]" role="status">Loading projects…</p>}
-          {!loading && availableProjects.length === 0 && <p className="py-8 text-center text-sm text-[#8c9ab2]">No active projects are available to your account.</p>}
-          <div className="grid gap-3 md:grid-cols-2">
-            {availableProjects.map((project) => <Link className="flex items-center gap-3 rounded-lg border border-[#2c3a53] bg-[#182236] p-4 hover:border-[#7469c9]" key={project.id} to={`/projects/${project.id}/ai`}><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#29264c] text-[#aba2ff]"><Sparkles size={17} /></span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-white">{project.name}</span><span className="mt-1 block truncate text-xs text-[#8999b2]">{project.visibility === "private" ? "Private project" : "Workspace project"}</span></span><ArrowRight className="shrink-0 text-[#9e91ff]" size={15} /></Link>)}
-          </div>
-        </div>
-      </section>
-    </div>
+    <>
+      <h1 className="sr-only">AI Assistant</h1>
+      <AIQuestionPanel
+        description={project
+          ? "Ask about this project's messages, tasks and decisions, and anything connected that's shared with it. You can also ask for a task or a meeting. Nothing is created until you approve it."
+          : "Ask about anything in the projects you're part of and the apps you've connected. Every answer shows where it came from, and nothing changes in your apps until you approve it."}
+        disabledReason={disabledReason}
+        initialQuestion={questionFrom(location.state)}
+        key={`${workspace.id}:${project?.id ?? "everything"}`}
+        layout="page"
+        onInitialQuestionAsked={() => navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })}
+        scope={project ? { project_id: project.id } : { workspace_id: workspace.id }}
+        scopePicker={(
+          <ScopePicker
+            onChange={(projectId) => setSearchParams(projectId ? { project: projectId } : {})}
+            projects={activeProjects}
+            value={project?.id ?? null}
+            workspace={workspace}
+          />
+        )}
+        suggestions={project
+          ? ["Where does this project stand?", "What's still open, and what's at risk?", "What have we decided, and why?", "Who is working on what?"]
+          : ["What needs my attention this week?", "Which tasks are overdue, and who owns them?", "What have we decided recently, and why?", "Summarize what changed across my projects this week"]}
+        title={project ? `Ask about ${project.name}` : "What would you like to know?"}
+      />
+    </>
   );
 }

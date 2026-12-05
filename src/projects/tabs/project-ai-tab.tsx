@@ -1,4 +1,3 @@
-import { BookOpenText } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AIQuestionPanel } from "@/ai/ai-question-panel";
 import { NotionTaskActionPanel } from "@/ai/notion-task-action-panel";
@@ -7,30 +6,24 @@ import { useWorkspace } from "@/workspaces/workspace-context";
 
 export default function ProjectAiTab() {
   const project = useProject();
-  const { workspace } = useWorkspace();
+  const { workspace, role } = useWorkspace();
+  const canManage = role === "owner" || role === "admin";
+  const archived = project.status !== "active";
   const disabledReason = workspace?.assistant_disabled
-    ? "The assistant is disabled for this workspace"
-    : project.status !== "active" ? "Archived project" : undefined;
+    ? <>The assistant is turned off for this workspace. {canManage ? <>You can turn it on in <Link className="font-semibold text-brand hover:underline" to="/settings">Settings</Link>.</> : "An owner or admin can turn it on in Settings."}</>
+    : archived ? "This project is archived. Restore it to ask about it." : undefined;
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(280px,.85fr)]">
+    <div className="space-y-10">
       <AIQuestionPanel
-        description="Answers use project messages, tasks, decisions, and Notion pages explicitly shared with this project or workspace."
+        description="Ask about this project's messages, tasks and decisions, and anything connected that's shared with it. You can also ask for a task or a meeting. Nothing is created until you approve it."
         disabledReason={disabledReason}
+        key={project.id}
         scope={{ project_id: project.id }}
-        suggestions={["Summarize this project", "What tasks are still open?", "What decisions were recorded?"]}
-        title="Project Assistant"
+        suggestions={["Where does this project stand?", "What's still open, and what's at risk?", "What have we decided, and why?"]}
+        title={`Ask about ${project.name}`}
       />
-      <aside className="h-fit rounded-xl border border-[#26344a] bg-[#121a29] p-5">
-        <h2 className="text-sm font-bold text-[#eff4ff]">Project context</h2>
-        <p className="mt-2 text-xs leading-5 text-[#8c9ab2]">The assistant checks current project membership and each Notion resource audience before retrieval.</p>
-        <div className="mt-4 space-y-2">
-          <Link className="flex items-center justify-between rounded-lg bg-[#182338] px-3 py-2.5 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202942]" to={`/projects/${project.id}/chat`}>Messages <BookOpenText size={14} className="text-[#a69bfd]" /></Link>
-          <Link className="flex items-center justify-between rounded-lg bg-[#182338] px-3 py-2.5 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202942]" to={`/projects/${project.id}/tasks`}>Tasks <BookOpenText size={14} className="text-[#a69bfd]" /></Link>
-          <Link className="flex items-center justify-between rounded-lg bg-[#182338] px-3 py-2.5 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202942]" to={`/projects/${project.id}/decisions`}>Decisions <BookOpenText size={14} className="text-[#a69bfd]" /></Link>
-        </div>
-      </aside>
-      <div className="xl:col-span-2"><NotionTaskActionPanel disabledReason={project.status !== "active" ? "Archived project" : undefined} /></div>
+      <NotionTaskActionPanel disabledReason={archived ? "This project is archived, so tasks can't be created for it." : undefined} />
     </div>
   );
 }

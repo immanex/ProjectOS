@@ -1,6 +1,16 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, LoaderCircle, Plus, ShieldCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ActionRow } from "@/actions/action-row";
+import { fromNotionRow } from "@/actions/action-records";
+import { ActionCard, type ActionStage } from "@/ai/action-card";
+import { NotionLogo } from "@/components/brand/app-logos";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { LoadingLine } from "@/components/ui/states";
+import { nearbyDate } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useProject } from "@/projects/project-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
@@ -23,24 +33,24 @@ type ActionHistory = {
 };
 type TaskMapping = { id: string; connection_id: string; external_source_id: string; title: string };
 
-const inputClass = "w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]";
-const buttonClass = "inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#8c7bff] disabled:cursor-not-allowed disabled:opacity-50";
+const statusNames: Record<TaskActionInput["status"], string> = { todo: "To do", in_progress: "In progress", in_review: "In review", completed: "Completed" };
+const priorityNames: Record<TaskActionInput["priority"], string> = { low: "Low", medium: "Medium", high: "High" };
 
 function actionErrorMessage(code: string) {
   switch (code) {
     case "ACTION_RECONCILIATION_REQUIRED":
-      return "Notion may have received this request, so ProjectOS is checking for the result before retrying.";
+      return "Notion may have the task already. Check the result before you try again.";
     case "ACTION_VERIFICATION_FAILED":
-      return "Notion returned a page that does not match this task. The action needs review before another write.";
+      return "Notion saved something different from what you approved. Look at the task in Notion before you try again.";
     case "mapping_requires_review":
     case "MAPPING_REQUIRES_REVIEW":
-      return "The Notion task properties changed. Review the project mapping in Integrations before trying again.";
+      return "The Notion database changed, so its setup needs a review in Integrations.";
     case "NOTION_CONNECTION_UNAVAILABLE":
-      return "Reconnect the Notion account before creating a task.";
+      return "Notion needs reconnecting in Integrations before tasks can be created.";
     case "TASK_MAPPING_UNAVAILABLE":
-      return "The project task mapping is disconnected. Review it in Integrations before creating a task.";
+      return "This project's Notion task database is no longer connected. Choose it again in Integrations.";
     default:
-      return "ProjectOS could not complete the Notion action. Review its status below before trying again.";
+      return "The task couldn't be created. Check its status below before you try again.";
   }
 }
 
@@ -151,8 +161,8 @@ export function NotionTaskActionPanel({ disabledReason }: { disabledReason?: str
     onSuccess: async (result) => {
       setPlannedAction((current) => current ? { ...current, status: result.status } : current);
       setNotice(result.verified
-        ? "Notion confirmed the task and ProjectOS verified its saved properties."
-        : "The action status was refreshed.");
+        ? "Created. Notion confirmed the task and its details."
+        : "The task's status is up to date.");
       setErrorText("");
       await queryClient.invalidateQueries({ queryKey: ["notion-task-action-history", workspaceId, project.id] });
     },
@@ -168,57 +178,128 @@ export function NotionTaskActionPanel({ disabledReason }: { disabledReason?: str
     },
   });
 
+  // Presentation from here on.
+  const [open, setOpen] = useState(false);
+  const headingId = useId();
+  const regionId = useId();
   if (!canRunActions) return null;
   const needsReconciliation = plannedAction?.status === "reconciliation_required";
+  const stage: ActionStage = plannedAction?.status === "succeeded" ? "done"
+    : plannedAction?.status === "failed" ? "failed"
+      : executeMutation.isPending ? "working"
+        : needsReconciliation ? "unclear" : "review";
+  const history = (historyQuery.data ?? []).map(fromNotionRow);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-      <header className="border-b border-[#27344a] px-5 py-4">
-        <h2 className="text-sm font-bold text-[#eff4ff]">Create a Notion task</h2>
-        <p className="mt-1 text-xs leading-5 text-[#8190a9]">This writes through the project task mapping. Sharing Notion pages for AI reading does not grant write access.</p>
-      </header>
-      <div className="space-y-4 p-5">
-        {disabledReason && <p className="rounded-lg border border-[#4a3e30] bg-[#282219] px-3 py-2 text-xs text-[#e4d1a9]">{disabledReason}</p>}
-        {mappingsQuery.isLoading && <p className="text-xs text-[#8c9ab2]" role="status">Loading connected task mappings…</p>}
-        {!mappingsQuery.isLoading && mappings.length === 0 && <p className="rounded-lg border border-[#34435d] bg-[#172236] px-3 py-3 text-xs leading-5 text-[#aab8cf]">Connect Notion and configure an optional project task mapping with a write-back marker under Integrations before creating tasks here.</p>}
-        {mappings.length > 0 && !plannedAction && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); planMutation.mutate(); }}>
-          <label className="block text-xs font-semibold text-[#b7c5d8]">Task database<select aria-label="Notion task database" className={`${inputClass} mt-1`} onChange={(event) => setMappingId(event.target.value)} value={selectedMappingId}>{mappings.map((mapping) => <option key={mapping.id} value={mapping.id}>{mapping.title}</option>)}</select></label>
-          <label className="block text-xs font-semibold text-[#b7c5d8]">Title<input aria-label="Task title" className={`${inputClass} mt-1`} maxLength={150} onChange={(event) => setInput((current) => ({ ...current, title: event.target.value }))} required value={input.title} /></label>
-          <label className="block text-xs font-semibold text-[#b7c5d8]">Description<textarea aria-label="Task description" className={`${inputClass} mt-1 min-h-20 resize-y`} maxLength={10_000} onChange={(event) => setInput((current) => ({ ...current, description: event.target.value }))} value={input.description} /></label>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block text-xs font-semibold text-[#b7c5d8]">Status<select aria-label="Task status" className={`${inputClass} mt-1`} onChange={(event) => setInput((current) => ({ ...current, status: event.target.value as TaskActionInput["status"] }))} value={input.status}><option value="todo">To do</option><option value="in_progress">In progress</option><option value="in_review">In review</option><option value="completed">Completed</option></select></label>
-            <label className="block text-xs font-semibold text-[#b7c5d8]">Priority<select aria-label="Task priority" className={`${inputClass} mt-1`} onChange={(event) => setInput((current) => ({ ...current, priority: event.target.value as TaskActionInput["priority"] }))} value={input.priority}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-            <label className="block text-xs font-semibold text-[#b7c5d8]">Due date<input aria-label="Task due date" className={`${inputClass} mt-1`} onChange={(event) => setInput((current) => ({ ...current, deadline: event.target.value }))} type="date" value={input.deadline} /></label>
-          </div>
-          <button className={buttonClass} disabled={planMutation.isPending || Boolean(disabledReason)} type="submit">{planMutation.isPending ? <LoaderCircle className="animate-spin" size={14} /> : <Plus size={14} />}Prepare action</button>
-        </form>}
-
-        {plannedAction && <div className="rounded-xl border border-[#4a4c73] bg-[#1c2038] p-4">
-          <p className="flex items-center gap-2 text-sm font-bold text-[#e0dcff]"><ShieldCheck size={15} /> Review before writing</p>
-          <p className="mt-2 text-sm text-white">{plannedAction.title}</p>
-          <p className="mt-1 text-xs text-[#a5afd0]">Destination: {selectedMapping?.title ?? "Notion task database"}. Notion values are validated against its current property schema.</p>
-          {input.description.trim() && <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-[#c3cee0]">{input.description}</p>}
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-[#a5afd0] sm:grid-cols-4">
-            <div><dt className="text-[#7f8eaa]">Status</dt><dd className="mt-0.5 text-[#d9e3f3]">{input.status.replaceAll("_", " ")}</dd></div>
-            <div><dt className="text-[#7f8eaa]">Priority</dt><dd className="mt-0.5 text-[#d9e3f3]">{input.priority}</dd></div>
-            <div><dt className="text-[#7f8eaa]">Due date</dt><dd className="mt-0.5 text-[#d9e3f3]">{input.deadline || "None"}</dd></div>
-          </dl>
-          {plannedAction.status === "succeeded" && <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#90e0c5]"><Check size={14} /> Verified in Notion</p>}
-          {plannedAction.status === "failed" && <p className="mt-3 text-xs leading-5 text-[#ffb9c6]">This action stopped before a verified write. Fix the connection or mapping, then prepare a new action.</p>}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {plannedAction.status !== "succeeded" && plannedAction.status !== "failed" && <button className={buttonClass} disabled={executeMutation.isPending || Boolean(disabledReason)} onClick={() => executeMutation.mutate()} type="button">{executeMutation.isPending ? <LoaderCircle className="animate-spin" size={14} /> : needsReconciliation ? <CircleAlert size={14} /> : <Check size={14} />}{needsReconciliation ? "Check Notion result" : "Confirm and create in Notion"}</button>}
-            {plannedAction.status !== "succeeded" && !executeMutation.isPending && <button className="rounded-lg border border-[#394760] px-3 py-2 text-xs font-semibold text-[#c5d0e3]" onClick={() => { setPlannedAction(null); setErrorText(""); }} type="button">Close</button>}
-            {plannedAction.status === "succeeded" && <button className="rounded-lg border border-[#394760] px-3 py-2 text-xs font-semibold text-[#c5d0e3]" onClick={() => { setPlannedAction(null); setInput((current) => ({ ...current, title: "", description: "", deadline: "" })); }} type="button">Create another</button>}
-          </div>
-        </div>}
-        {errorText && <p className="rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-xs leading-5 text-[#ffd0d8]" role="alert">{errorText}</p>}
-        {notice && <p className="rounded-lg border border-[#286453] bg-[#172c2b] px-3 py-2 text-xs leading-5 text-[#b7f0d7]" role="status">{notice}</p>}
-
-        <div className="border-t border-[#27344a] pt-4">
-          <h3 className="text-xs font-bold uppercase tracking-wide text-[#9aaac5]">Recent actions</h3>
-          {historyQuery.data?.length ? <ul className="mt-2 divide-y divide-[#263246]">{historyQuery.data.map((action) => <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={action.id}><div><p className="text-xs font-semibold text-[#d9e3f3]">{action.input?.title || "Notion task action"}</p><p className="mt-0.5 text-[10px] capitalize text-[#8190a9]">{action.status.replaceAll("_", " ")}{action.safe_error_code ? ` · ${action.safe_error_code.replaceAll("_", " ")}` : ""}</p></div>{action.status === "succeeded" && action.provider_page_url && <a className="text-[10px] font-bold text-[#b9adff]" href={action.provider_page_url} rel="noreferrer" target="_blank">Open in Notion</a>}</li>)}</ul> : <p className="mt-2 text-xs text-[#8190a9]">No task actions yet.</p>}
+    <section aria-labelledby={headingId} className="rounded-xl border bg-card shadow-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-white dark:bg-popover"><NotionLogo className="size-5" /></span>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="text-sm font-semibold" id={headingId}>Create a Notion task yourself</h2>
+          <p className="text-13 text-pretty text-muted-foreground">Fill in the details instead of asking. You check the task before it's created.</p>
         </div>
+        <Button aria-controls={regionId} aria-expanded={open} onClick={() => setOpen(!open)} variant="outline">{open ? "Hide" : "Fill in a task"}</Button>
       </div>
+
+      {open && (
+        <div className="space-y-5 border-t px-4 py-5 sm:px-5" id={regionId}>
+          {disabledReason && <Notice tone="warning">{disabledReason}</Notice>}
+          {mappingsQuery.isLoading && <LoadingLine>Finding this project's Notion task databases</LoadingLine>}
+          {mappingsQuery.isError && <Notice tone="danger">The project's Notion task databases didn't load. <Button className="text-13" onClick={() => void mappingsQuery.refetch()} variant="link">Try again</Button></Notice>}
+          {mappingsQuery.isSuccess && mappings.length === 0 && (
+            <Notice tone="neutral">
+              This project doesn't have a Notion task database yet. Choose one for it in <Link className="font-semibold text-brand hover:underline" to="/integrations">Integrations</Link>, then come back.
+            </Notice>
+          )}
+
+          {mappings.length > 0 && !plannedAction && (
+            <form className="grid gap-4 sm:grid-cols-3" onSubmit={(event) => { event.preventDefault(); planMutation.mutate(); }}>
+              <Field className="sm:col-span-3" label="Notion database">
+                {(control) => (
+                  <Select {...control} onChange={(event) => setMappingId(event.target.value)} value={selectedMappingId}>
+                    {mappings.map((mapping) => <option key={mapping.id} value={mapping.id}>{mapping.title}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field className="sm:col-span-3" label="Task title">
+                {(control) => <Input {...control} maxLength={150} onChange={(event) => setInput((current) => ({ ...current, title: event.target.value }))} required value={input.title} />}
+              </Field>
+              <Field className="sm:col-span-3" label="Description" optional>
+                {(control) => <Textarea {...control} className="min-h-20 resize-y" maxLength={10_000} onChange={(event) => setInput((current) => ({ ...current, description: event.target.value }))} value={input.description} />}
+              </Field>
+              <Field label="Status">
+                {(control) => (
+                  <Select {...control} onChange={(event) => setInput((current) => ({ ...current, status: event.target.value as TaskActionInput["status"] }))} value={input.status}>
+                    {Object.entries(statusNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Priority">
+                {(control) => (
+                  <Select {...control} onChange={(event) => setInput((current) => ({ ...current, priority: event.target.value as TaskActionInput["priority"] }))} value={input.priority}>
+                    {Object.entries(priorityNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Due date" optional>
+                {(control) => <Input {...control} onChange={(event) => setInput((current) => ({ ...current, deadline: event.target.value }))} type="date" value={input.deadline} />}
+              </Field>
+              <div className="sm:col-span-3">
+                <Button disabled={Boolean(disabledReason)} loading={planMutation.isPending} type="submit">Prepare the task</Button>
+              </div>
+            </form>
+          )}
+
+          {plannedAction && (
+            <ActionCard
+              action="New task in Notion"
+              description={input.description.trim() || null}
+              facts={[
+                { label: "Database", value: selectedMapping?.title ?? "Notion task database" },
+                { label: "Status", value: statusNames[input.status] },
+                { label: "Priority", value: priorityNames[input.priority] },
+                ...(input.deadline ? [{ label: "Due", value: nearbyDate(input.deadline) }] : []),
+              ]}
+              footer={(
+                <>
+                  {plannedAction.status !== "succeeded" && plannedAction.status !== "failed" && (
+                    <Button disabled={Boolean(disabledReason)} loading={executeMutation.isPending} onClick={() => executeMutation.mutate()} variant={needsReconciliation ? "outline" : "primary"}>
+                      {needsReconciliation ? "Check the result" : "Approve and create"}
+                    </Button>
+                  )}
+                  {plannedAction.status !== "succeeded" && !executeMutation.isPending && (
+                    <Button onClick={() => { setPlannedAction(null); setErrorText(""); }} variant="ghost">{plannedAction.status === "failed" ? "Start again" : "Cancel"}</Button>
+                  )}
+                  {plannedAction.status === "succeeded" && (
+                    <Button onClick={() => { setPlannedAction(null); setInput((current) => ({ ...current, title: "", description: "", deadline: "" })); }} variant="outline">Create another</Button>
+                  )}
+                </>
+              )}
+              logo={<NotionLogo />}
+              stage={stage}
+              status={{
+                review: "Waiting for your approval",
+                working: needsReconciliation ? "Checking with Notion" : "Creating the task",
+                done: "Created. Notion confirmed it.",
+                failed: "Not created",
+                unclear: "We don't know yet if this was created",
+              }[stage]}
+              title={plannedAction.title}
+            />
+          )}
+          {errorText && <Notice tone="danger">{errorText}</Notice>}
+          {notice && plannedAction?.status !== "succeeded" && <Notice tone="info">{notice}</Notice>}
+
+          {history.length > 0 && (
+            <div>
+              <h3 className="text-xs font-semibold text-subtle-foreground">Recent tasks</h3>
+              <ul className="mt-2 divide-y">
+                {history.map((action) => <li className="py-3 first:pt-1" key={action.id}><ActionRow action={action} /></li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

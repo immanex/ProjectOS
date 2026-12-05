@@ -1,10 +1,27 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
+import { History, SquarePen } from "lucide-react";
 import { z } from "zod";
+import { describeFailure, fromCalendarRow, fromNotionRow } from "@/actions/action-records";
+import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/confirm";
+import { Notice } from "@/components/ui/notice";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { LoadingLine } from "@/components/ui/states";
+import { ConnectedAppsLine } from "@/integrations/connected-apps-line";
+import { cn } from "@/lib/cn";
+import { eventTime } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useWorkspace } from "@/workspaces/workspace-context";
-import { AssistantMarkdown } from "./assistant-markdown";
+import { AskBox } from "./ask-box";
+import { ConversationSidebar } from "./conversation-sidebar";
+import { ConversationWelcome } from "./conversation-welcome";
+import { CopyAnswer } from "./copy-answer";
+import { AssistantAnswer, AssistantTurn, AssistantWorking, UserMessage } from "./messages";
+import { CalendarPlanCard, NotionPlanCard, PlanChoice, PlanOutcome, type PlanWork } from "./plan-cards";
+import { RecentActions } from "./recent-actions";
+import { conversationHistoryKey, useConversationHistory, type ConversationSummary } from "./use-conversation-history";
+import { useFollowBottom } from "./use-follow-bottom";
 
 type SourceReference = {
   id: string;
@@ -37,7 +54,7 @@ type NotionTaskPlan = { actionId: string; mappingName: string;
 type NotionMappingChoice = { id: string; name: string };
 type CalendarActionHistory = { id: string; input: { summary?: string; start_iso?: string };
   status: string; result: { event_url?: string | null } | null; safe_error_code: string | null;
-  created_at: string };
+  created_at: string; expires_at?: string | null; operation?: string };
 
 function schedulingIntent(value: string) {
   return /^(?:please\s+|can you\s+|could you\s+|would you\s+|i want to\s+|i need to\s+)*\b(schedule|book|set up|arrange)\b.{0,120}\b(meeting|call|appointment)\b/iu.test(value.trim());
@@ -77,69 +94,65 @@ function functionError(status: number, body?: unknown) {
   const code = typeof body === "object" && body !== null && "code" in body && typeof body.code === "string"
     ? body.code
     : "";
-  if (status === 401) return "Your session has expired. Sign in again before asking a question.";
-  if (status === 429) return "This workspace has reached its AI request limit. Try again later.";
-  if (status === 403 && code === "AI_DISABLED") return "The assistant is disabled for this workspace.";
+  if (status === 401) return "Your session has ended. Sign in again to ask a question.";
+  if (status === 429) return "This workspace has reached its limit for questions. Try again later.";
+  if (status === 403 && code === "AI_DISABLED") return "The assistant is turned off for this workspace.";
   if (status === 403) return "You no longer have access to this workspace or project.";
-  if (code === "STRUCTURED_INDEX_INCOMPLETE") return "Some authorized Notion database rows need reindexing before I can give a complete report. Open Integrations and run Set up database for AI again.";
-  if (code === "STRUCTURED_INDEX_CHANGED") return "The Notion index changed while I was checking it. Please ask again.";
-  if (code === "DATABASE_SELECTION_REQUIRED") return "Please name the Notion database you want me to report on, or ask inside a project with one relevant database.";
-  if (code === "STRUCTURED_QUERY_UNAVAILABLE") return "Complete database reporting is unavailable. No exact count or complete list was generated.";
+  if (code === "STRUCTURED_INDEX_INCOMPLETE") return "Some rows in that Notion database need to be read again before I can report on all of them. Set the database up again in Integrations, then ask again.";
+  if (code === "STRUCTURED_INDEX_CHANGED") return "The Notion database changed while I was reading it. Ask again.";
+  if (code === "DATABASE_SELECTION_REQUIRED") return "Name the Notion database you want a report on, or ask about a project that uses just one.";
+  if (code === "STRUCTURED_QUERY_UNAVAILABLE") return "A complete report on that database isn't available right now, so no count or list was made.";
   if (status === 409) return "Archived projects are read-only. Restore the project before asking a question.";
-  if (status === 503 && code === "AI_NOT_CONFIGURED") return "The AI provider is not configured for this environment.";
-  if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Authorized Knowledge could not be retrieved. No answer was generated.";
-  if (code === "CALENDAR_CONTEXT_UNAVAILABLE") return "Authorized Google Calendar events could not be retrieved completely. No answer was generated.";
-  if (code === "NATIVE_TASK_REPORT_UNAVAILABLE") return "The complete native task count could not be checked. No task report was generated.";
-  if (code === "WORKSPACE_PROJECT_SCOPE_TOO_LARGE") return "This workspace has more projects than one answer can check safely. Open a project and ask there.";
-  return "The assistant is temporarily unavailable. No complete answer was generated.";
+  if (status === 503 && code === "AI_NOT_CONFIGURED") return "The assistant isn't set up here yet. It needs an AI provider before it can answer.";
+  if (code === "KNOWLEDGE_CONTEXT_UNAVAILABLE") return "Your knowledge sources couldn't be read just now, so there's no answer. Try again.";
+  if (code === "CALENDAR_CONTEXT_UNAVAILABLE") return "Google Calendar couldn't be read completely, so there's no answer. Try again.";
+  if (code === "NATIVE_TASK_REPORT_UNAVAILABLE") return "Not every task could be counted, so there's no task report. Try again.";
+  if (code === "WORKSPACE_PROJECT_SCOPE_TOO_LARGE") return "This workspace has too many projects to check in one answer. Choose a project at the top, then ask again.";
+  return "The assistant isn't available right now, so there's no complete answer. Try again in a moment.";
 }
 
-function Sources({ sources }: { sources: SourceReference[] }) {
-  if (sources.length === 0) return null;
+type ChatTurnViewProps = {
+  turn: ChatTurn;
+  pending?: boolean;
+  /** Choices and plans waiting on the person, shown under the answer. */
+  actions?: ReactNode;
+  /** What to say while waiting for the first words. */
+  working?: string;
+};
+
+/** One question and what came back: an answer with its sources, or something prepared for approval. */
+function ChatTurnView({ turn, pending = false, actions, working }: ChatTurnViewProps) {
   return (
-    <div className="mt-4 border-t border-[#33445f] pt-4">
-      <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#9aaac5]">Sources</p>
-      <ul className="space-y-2">
-        {sources.map((source) => (
-          <li className="rounded-lg bg-[#172338] p-3" key={source.id}>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#303653] px-1.5 py-0.5 text-[10px] font-bold text-[#d5ccff]">[{source.citation_id}]</span>
-              <p className="text-xs font-bold text-[#dce4f5]">
-                {source.title}<span className="ml-1 font-normal capitalize text-[#9a8fff]">· {source.type}</span>
-                {source.locator && <span className="ml-2 font-normal text-[#9aaac5]">{source.locator}</span>}
-              </p>
-              {source.url && <a className="ml-auto inline-flex items-center gap-1 text-[10px] font-bold text-[#b9adff]" href={source.url} rel="noreferrer" target="_blank">Open source <ExternalLink size={11} /></a>}
-            </div>
-            <p className="mt-2 text-xs leading-5 text-[#8999b2]">{source.excerpt}</p>
-          </li>
-        ))}
-      </ul>
+    <div className="space-y-5">
+      <UserMessage>{turn.question}</UserMessage>
+      {pending && !turn.answer ? <AssistantWorking>{working}</AssistantWorking> : (
+        <AssistantTurn working={pending}>
+          {turn.answer
+            ? <AssistantAnswer sources={turn.sources} text={turn.answer} />
+            : <p className="text-15 text-muted-foreground">No answer came back.</p>}
+          {actions && <div className="mt-5 space-y-4">{actions}</div>}
+          {turn.answer && !pending && !actions && <div className="mt-2 -ml-2"><CopyAnswer text={turn.answer} /></div>}
+        </AssistantTurn>
+      )}
     </div>
   );
 }
 
-function ChatTurnView({ turn, pending }: { turn: ChatTurn; pending: boolean }) {
-  return (
-    <div className="space-y-3">
-      <div className="flex justify-end">
-        <div className="max-w-[90%] rounded-xl border border-[#4b4385] bg-[#28254c] px-4 py-3 text-sm text-[#eeeaff] sm:max-w-[80%]">
-          <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[#b9adff]">You</p>
-          <p className="whitespace-pre-wrap">{turn.question}</p>
-        </div>
-      </div>
-      <article className="rounded-xl border border-[#394e6c] bg-[#1b2940] p-5">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-[#dbe5ff]"><Sparkles className="text-[#b5aaff]" size={15} />ProjectOS</h3>
-        {turn.answer
-          ? <AssistantMarkdown text={turn.answer} />
-          : pending
-            ? <p className="mt-3 text-sm text-[#b7c5d8]" role="status"><LoaderCircle className="mr-2 inline animate-spin" size={14} />Retrieving authorized project context…</p>
-            : <p className="mt-3 text-sm text-[#b7c5d8]">No answer was generated.</p>}
-        <Sources sources={turn.sources} />
-        {turn.answer && <p className="mt-4 text-[10px] text-[#71819a]">Claims cite sources checked for this answer.</p>}
-      </article>
-    </div>
-  );
-}
+type AIQuestionPanelProps = {
+  title: string;
+  description: string;
+  scope: AIQueryScope;
+  /** Why questions can't be asked here. Replaces the box for asking. */
+  disabledReason?: ReactNode;
+  suggestions: string[];
+  /** A page of its own fills the window and keeps history beside the conversation on wide screens. */
+  layout?: "page" | "embedded";
+  /** Changes what the assistant looks at. Takes the place of the title in the header. */
+  scopePicker?: ReactNode;
+  /** Asked as soon as the panel opens, for questions started somewhere else. */
+  initialQuestion?: string;
+  onInitialQuestionAsked?: () => void;
+};
 
 export function AIQuestionPanel({
   title,
@@ -147,13 +160,11 @@ export function AIQuestionPanel({
   scope,
   disabledReason,
   suggestions,
-}: {
-  title: string;
-  description: string;
-  scope: AIQueryScope;
-  disabledReason?: string;
-  suggestions: string[];
-}) {
+  layout = "embedded",
+  scopePicker,
+  initialQuestion,
+  onInitialQuestionAsked,
+}: AIQuestionPanelProps) {
   const { workspaceId } = useWorkspace();
   const queryClient = useQueryClient();
   const projectId = "project_id" in scope ? scope.project_id : null;
@@ -179,7 +190,7 @@ export function AIQuestionPanel({
     queryFn: async () => {
       const client = getSupabaseClient();
       let query = client.from("external_action_requests")
-        .select("id, input, status, result, safe_error_code, created_at")
+        .select("id, input, status, result, safe_error_code, created_at, expires_at, operation")
         .eq("workspace_id", scopedWorkspaceId!).eq("provider", "google_calendar")
         .order("created_at", { ascending: false }).limit(10);
       query = projectId ? query.eq("project_id", projectId) : query.is("project_id", null);
@@ -190,35 +201,7 @@ export function AIQuestionPanel({
   });
 
   useEffect(() => () => requestController.current?.abort(), []);
-  useEffect(() => {
-    if (!scopedWorkspaceId) return;
-    const generation = ++restoreGeneration.current;
-    let cancelled = false;
-    const restore = async () => {
-      try {
-        const client = getSupabaseClient();
-        let query = client.from("assistant_conversations").select("id")
-          .eq("workspace_id", scopedWorkspaceId)
-          .order("created_at", { ascending: false }).limit(1);
-        query = projectId ? query.eq("project_id", projectId) : query.is("project_id", null);
-        const { data: conversations, error } = await query;
-        if (error || !conversations?.[0]) return;
-        const id = conversations[0].id;
-        const turnsResult = await client.from("assistant_turns")
-          .select("question, answer, sources").eq("conversation_id", id)
-          .order("created_at", { ascending: false }).limit(30);
-        if (turnsResult.error || cancelled || restoreGeneration.current !== generation) return;
-        setConversationId(id);
-        setHistory((turnsResult.data ?? []).reverse().map((turn) => ({
-          question: turn.question,
-          answer: turn.answer,
-          sources: sourcesSchema.safeParse(turn.sources).data ?? [],
-        })));
-      } catch { /* The assistant remains usable if history cannot be restored. */ }
-    };
-    void restore();
-    return () => { cancelled = true; };
-  }, [scopedWorkspaceId, projectId]);
+  // Each visit starts a new conversation. Earlier ones are listed beside it and open with openConversation().
 
   useEffect(() => {
     if (!scopedWorkspaceId) return;
@@ -238,7 +221,8 @@ export function AIQuestionPanel({
         setCalendarPlan(null);
         setCalendarChoices([]);
         setConversationId(null);
-        setErrorText("Your access changed. This chat was cleared; start a new question to use current permissions.");
+        setErrorText("Your access changed, so this conversation was cleared. Ask again for an answer based on what you can see now.");
+        void queryClient.invalidateQueries({ queryKey: ["assistant-conversations", scopedWorkspaceId] });
       }
       permissionRevision.current = revision;
     };
@@ -253,11 +237,11 @@ export function AIQuestionPanel({
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [scopedWorkspaceId]);
+  }, [scopedWorkspaceId, queryClient]);
 
   async function prepareNotionTask(requestText: string, mappingId?: string) {
     if (!scopedWorkspaceId || !projectId) {
-      throw new Error("Choose a project before creating a Notion task.");
+      throw new Error("Notion tasks belong to a project. Choose one at the top, then ask again.");
     }
     const { status, value } = await invokeJson("notion-task-ai-plan", {
       workspaceId: scopedWorkspaceId, projectId, request: requestText,
@@ -268,15 +252,15 @@ export function AIQuestionPanel({
       setNotionMappings(value.mappings as NotionMappingChoice[]);
       setNotionRequest(requestText);
       setActiveTurn({ question: requestText,
-        answer: "Choose the connected Notion task database for this task. Nothing has been created.", sources: [] });
+        answer: "Which Notion database should this task go in? Nothing has been created yet.", sources: [] });
       return "choice";
     }
     if (status === 409 && value.code === "TASK_MAPPING_UNAVAILABLE") {
-      throw new Error("Set up an optional project task mapping in Integrations before creating a Notion task.");
+      throw new Error("This project isn't set up to create Notion tasks yet. An owner or admin can choose a task database for it in Integrations.");
     }
     if (status >= 400) throw new Error(value.code === "ACTION_NOT_AUTHORIZED"
-      ? "Only project administrators can create Notion tasks through this connection."
-      : "I could not safely prepare the Notion task. Check the task mapping and try again.");
+      ? "Only workspace owners and admins can create Notion tasks."
+      : "The task couldn't be prepared. Check the Notion setup in Integrations, then try again.");
     if (typeof value.clarification === "string") {
       setNotionMappings([]);
       setActiveTurn({ question: requestText, answer: value.clarification, sources: [] });
@@ -284,23 +268,23 @@ export function AIQuestionPanel({
     }
     if (typeof value.actionId !== "string" || typeof value.mappingName !== "string"
         || !value.input || typeof value.input !== "object") {
-      throw new Error("The Notion task plan was incomplete. Please try again.");
+      throw new Error("The task came back incomplete. Try again.");
     }
     setNotionMappings([]);
     setNotionPlan({ actionId: value.actionId, mappingName: value.mappingName,
       input: value.input as NotionTaskPlan["input"], status: "pending_confirmation" });
     setActiveTurn({ question: requestText,
-      answer: "I prepared a Notion task for your review below. Nothing has been created yet.", sources: [] });
+      answer: "Here's the task. Check the details, then approve it to create it in Notion. Nothing has been created yet.", sources: [] });
     return "planned";
   }
 
   async function prepareCombinedActions(requestText: string) {
-    if (!projectId) throw new Error("Choose a project for a combined task and meeting request.");
+    if (!projectId) throw new Error("Choose a project at the top, then ask for the task and the meeting again.");
     const { status, value } = await invokeJson("multi-action-plan", {
       projectId, request: requestText,
     });
     if (status >= 400 || !Array.isArray(value.steps)) {
-      throw new Error("I could not safely separate this request into actions. Please specify each task and meeting separately.");
+      throw new Error("I couldn't split that into a task and a meeting. Ask for each one separately.");
     }
     const steps = value.steps as Array<{ kind: string; request: string }>;
     const failures: string[] = [];
@@ -310,24 +294,24 @@ export function AIQuestionPanel({
     if (notionStep) {
       try {
         const result = await prepareNotionTask(notionStep.request);
-        if (result !== "planned") followUps.push("Choose a Notion destination or clarify the task.");
+        if (result !== "planned") followUps.push("The task needs a database or more detail.");
       }
-      catch (cause) { failures.push(`Notion task: ${cause instanceof Error ? cause.message : "planning failed"}`); }
+      catch (cause) { failures.push(`the Notion task (${cause instanceof Error ? cause.message : "it couldn't be prepared"})`); }
     }
     if (calendarStep) {
       try {
         const result = await prepareCalendarAction(calendarStep.request);
-        if (result !== "planned") followUps.push("Choose a calendar or clarify the meeting time.");
+        if (result !== "planned") followUps.push("The meeting needs a calendar or a clearer time.");
       }
-      catch (cause) { failures.push(`Meeting: ${cause instanceof Error ? cause.message : "planning failed"}`); }
+      catch (cause) { failures.push(`the meeting (${cause instanceof Error ? cause.message : "it couldn't be prepared"})`); }
     }
     const unsupported = Array.isArray(value.unsupported)
       ? value.unsupported.filter((item): item is string => typeof item === "string") : [];
     setActiveTurn({ question: requestText, sources: [], answer: [
-      "I separated the task and meeting requests. Review each prepared action below. Nothing has been executed yet.",
+      "I've prepared these separately. Check each one below. Nothing has been done yet.",
       followUps.length ? followUps.join(" ") : "",
-      unsupported.length ? `Still unsupported in this request: ${unsupported.join("; ")}.` : "",
-      failures.length ? `Could not prepare: ${failures.join("; ")}.` : "",
+      unsupported.length ? `I can't do this part yet: ${unsupported.join("; ")}.` : "",
+      failures.length ? `I couldn't prepare ${failures.join(" or ")}.` : "",
     ].filter(Boolean).join("\n\n") });
   }
 
@@ -336,15 +320,15 @@ export function AIQuestionPanel({
       .select("status, provider_page_url, safe_error_code").eq("id", actionId).maybeSingle();
     if (!data) {
       setNotionPlan((current) => current ? { ...current, status: "reconciliation_required" } : current);
-      setErrorText("The Notion outcome is unclear. Check the action before creating another task.");
+      setErrorText("We couldn't tell whether the task was created. Check the result before you create it again.");
       return;
     }
     setNotionPlan((current) => current ? { ...current,
       status: data.status as NotionTaskPlan["status"], url: data.provider_page_url } : current);
     if (data.status === "reconciliation_required") {
-      setErrorText("Notion may have received this task. Use Check Notion result before trying again.");
+      setErrorText("Notion may have the task already. Check the result before you try again.");
     } else if (data.status === "failed") {
-      setErrorText(`Notion did not confirm this task${data.safe_error_code ? `: ${data.safe_error_code.replaceAll("_", " ")}` : "."}`);
+      setErrorText(`Notion didn't create the task. ${describeFailure("notion", data.safe_error_code) ?? ""}`.trim());
     }
   }
 
@@ -360,7 +344,7 @@ export function AIQuestionPanel({
         setNotionPlan((current) => current ? { ...current, status: "succeeded",
           url: typeof value.url === "string" ? value.url : null } : current);
         setActiveTurn((current) => current ? { ...current,
-          answer: "Notion confirmed the task and ProjectOS verified its saved properties." } : current);
+          answer: "Done. The task is in Notion, and its details match what you approved." } : current);
       } else await refreshNotionAction(actionId);
     } catch {
       await refreshNotionAction(actionId);
@@ -368,7 +352,7 @@ export function AIQuestionPanel({
   }
 
   async function prepareCalendarAction(requestText: string, resourceId?: string) {
-    if (!scopedWorkspaceId) throw new Error("Workspace unavailable.");
+    if (!scopedWorkspaceId) throw new Error("The workspace isn't available. Reload the page and try again.");
     const { status, value } = await invokeJson("calendar-action-plan", {
       workspaceId: scopedWorkspaceId,
       ...(projectId ? { projectId } : {}),
@@ -381,17 +365,17 @@ export function AIQuestionPanel({
       setCalendarChoices(value.calendars as CalendarChoice[]);
       setSchedulingRequest(requestText);
       setActiveTurn({ question: requestText,
-        answer: "Choose which connected calendar should receive this meeting. No event has been created.", sources: [] });
+        answer: "Which calendar should this go in? Nothing has been created yet.", sources: [] });
       return "choice";
     }
     if (status === 409 && value.code === "NO_WRITABLE_CALENDAR") {
-      throw new Error("Connect Google Calendar, find its calendars, and choose a calendar you can edit before scheduling.");
+      throw new Error("To schedule meetings, connect Google Calendar in Integrations and choose a calendar you can edit.");
     }
     if (status >= 400) {
-      throw new Error(value.code === "AI_RATE_LIMITED" ? "The AI request limit has been reached. Try again later."
-        : value.code === "CALENDAR_AVAILABILITY_UNAVAILABLE" ? "Google Calendar availability could not be checked. Please try again."
-          : value.code === "AI_PLAN_INVALID" ? "I could not make a safe event plan. Please give a specific future date, time, and meeting purpose."
-            : "The meeting could not be planned. Check Calendar access and try again.");
+      throw new Error(value.code === "AI_RATE_LIMITED" ? "This workspace has reached its limit for questions. Try again later."
+        : value.code === "CALENDAR_AVAILABILITY_UNAVAILABLE" ? "Google Calendar didn't say when the calendar is free. Try again."
+          : value.code === "AI_PLAN_INVALID" ? "I couldn't prepare that event. Say what it's for, and give a date and time in the future."
+            : "The meeting couldn't be prepared. Check Google Calendar in Integrations, then try again.");
     }
     if (typeof value.clarification === "string") {
       setCalendarChoices([]);
@@ -399,7 +383,7 @@ export function AIQuestionPanel({
       return "clarification";
     }
     if (typeof value.actionId !== "string" || typeof value.calendarName !== "string"
-        || !value.input || typeof value.input !== "object") throw new Error("The event plan was incomplete. Please try again.");
+        || !value.input || typeof value.input !== "object") throw new Error("The event came back incomplete. Try again.");
     setCalendarChoices([]);
     setCalendarPlan({
       actionId: value.actionId, calendarName: value.calendarName,
@@ -409,7 +393,7 @@ export function AIQuestionPanel({
       status: "pending_confirmation",
     });
     setActiveTurn({ question: requestText,
-      answer: "I prepared a Google Calendar event for your review below. Nothing has been created yet.", sources: [] });
+      answer: "Here's the event. Check the details, then approve it to add it to Google Calendar. Nothing has been created yet.", sources: [] });
     return "planned";
   }
 
@@ -418,7 +402,7 @@ export function AIQuestionPanel({
       .select("status, result, safe_error_code").eq("id", actionId).maybeSingle();
     if (!data) {
       setCalendarPlan((current) => current ? { ...current, status: "reconciliation_required" } : current);
-      setErrorText("The action outcome is unclear. Use Check outcome before making another meeting.");
+      setErrorText("We couldn't tell whether the event was created. Check the result before you schedule it again.");
       return;
     }
     const result = data.result as { event_url?: string | null; meet_url?: string | null } | null;
@@ -426,9 +410,9 @@ export function AIQuestionPanel({
     setCalendarPlan((current) => current ? { ...current, status,
       eventUrl: result?.event_url ?? null, meetUrl: result?.meet_url ?? null } : current);
     void queryClient.invalidateQueries({ queryKey: ["calendar-action-history", scopedWorkspaceId, projectId] });
-    if (status === "failed") setErrorText("Google Calendar rejected the event. No successful creation was recorded.");
+    if (status === "failed") setErrorText(`Google Calendar didn't create the event. ${describeFailure("google-calendar", data.safe_error_code) ?? ""}`.trim());
     if (status === "reconciliation_required" || status === "executing") {
-      setErrorText("The provider outcome needs verification. Use Check outcome before making another meeting.");
+      setErrorText("Google Calendar hasn't confirmed the event yet. Check the result before you schedule it again.");
     }
   }
 
@@ -438,7 +422,7 @@ export function AIQuestionPanel({
     const actionId = calendarPlan.actionId;
     try {
       const { error } = await getSupabaseClient().rpc("confirm_calendar_event_action", { p_action_id: actionId });
-      if (error) throw new Error("The plan expired or your access changed. Ask again to prepare a new event.");
+      if (error) throw new Error("This event can no longer be approved. It may have expired, or your access changed. Ask again to prepare a new one.");
       setCalendarPlan((current) => current ? { ...current, status: "executing" } : current);
       const { status, value } = await invokeJson("calendar-action-execute", { actionId, operation: "execute" });
       if (status < 300 && value.status === "succeeded") {
@@ -447,11 +431,11 @@ export function AIQuestionPanel({
           meetUrl: typeof value.meetUrl === "string" ? value.meetUrl : null,
           meetLinkPending: value.meetLinkPending === true } : current);
         setActiveTurn((current) => current ? { ...current,
-          answer: "Google Calendar confirmed the event. You can open the verified result below." } : current);
+          answer: "Done. The event is in Google Calendar." } : current);
         void queryClient.invalidateQueries({ queryKey: ["calendar-action-history", scopedWorkspaceId, projectId] });
       } else await refreshActionResult(actionId);
     } catch (cause) {
-      setErrorText(cause instanceof Error ? cause.message : "The event could not be confirmed.");
+      setErrorText(cause instanceof Error ? cause.message : "The event couldn't be approved.");
       await refreshActionResult(actionId);
     } finally { setActionBusy(false); }
   }
@@ -467,7 +451,7 @@ export function AIQuestionPanel({
         eventUrl: typeof value.eventUrl === "string" ? value.eventUrl : null,
         meetUrl: typeof value.meetUrl === "string" ? value.meetUrl : null } : current);
       setActiveTurn((current) => current ? { ...current,
-        answer: "Google Calendar confirmed the event. You can open the verified result below." } : current);
+        answer: "Done. The event is in Google Calendar." } : current);
       void queryClient.invalidateQueries({ queryKey: ["calendar-action-history", scopedWorkspaceId, projectId] });
     } else {
       await refreshActionResult(calendarPlan.actionId);
@@ -495,7 +479,7 @@ export function AIQuestionPanel({
       const client = getSupabaseClient();
       const { data: sessionData, error: sessionError } = await client.auth.getSession();
       if (sessionError || !sessionData.session?.access_token) throw new Error("UNAUTHENTICATED");
-      if (!scopedWorkspaceId) throw new Error("WORKSPACE_UNAVAILABLE");
+      if (!scopedWorkspaceId) throw new Error("The workspace isn't available. Reload the page and try again.");
       if (combinedActionIntent(input)) {
         await prepareCombinedActions(input);
         return;
@@ -514,7 +498,7 @@ export function AIQuestionPanel({
         const { data: created, error: createError } = await client.from("assistant_conversations")
           .insert({ workspace_id: scopedWorkspaceId, project_id: projectId, owner_user_id: sessionData.session.user.id })
           .select("id").single();
-        if (createError || !created) throw new Error("Could not start a private chat. Please try again.");
+        if (createError || !created) throw new Error("The conversation couldn't be started. Try again.");
         currentConversationId = created.id;
         setConversationId(created.id);
       }
@@ -536,7 +520,7 @@ export function AIQuestionPanel({
         throw new Error(functionError(response.status, body));
       }
       const reader = response.body?.getReader();
-      if (!reader) throw new Error("AI_STREAM_MISSING");
+      if (!reader) throw new Error("No answer came back. Try again.");
       const decoder = new TextDecoder();
       let buffer = "";
       let receivedText = false;
@@ -546,18 +530,18 @@ export function AIQuestionPanel({
         const dataLine = frame.split(/\r?\n/u).find((line) => line.startsWith("data:"))?.slice(5).trim();
         if (!eventName || !dataLine) return;
         let payload: unknown;
-        try { payload = JSON.parse(dataLine); } catch { streamError = "The assistant returned an invalid response."; return; }
+        try { payload = JSON.parse(dataLine); } catch { streamError = "The answer couldn't be read. Try again."; return; }
         if (eventName === "token" && typeof payload === "object" && payload !== null && "delta" in payload && typeof payload.delta === "string") {
           receivedText ||= payload.delta.length > 0;
           setActiveTurn((current) => current ? { ...current, answer: current.answer + payload.delta } : current);
         } else if (eventName === "sources" && typeof payload === "object" && payload !== null && "sources" in payload) {
           const parsed = sourcesSchema.safeParse(payload.sources);
-          if (!parsed.success) { streamError = "The assistant returned invalid source references."; return; }
+          if (!parsed.success) { streamError = "The answer's sources couldn't be checked, so it isn't shown. Try again."; return; }
           setActiveTurn((current) => current ? { ...current, sources: parsed.data } : current);
         } else if (eventName === "error") {
-          streamError = "The assistant is temporarily unavailable. No complete answer was generated.";
+          streamError = "The assistant isn't available right now, so there's no complete answer. Try again in a moment.";
         } else if (eventName === "memory_error") {
-          setErrorText("The answer was generated, but this chat turn could not be saved. Ask again if you need it in your history.");
+          setErrorText("This answer wasn't saved to your history. Ask again if you want to keep it.");
         }
       };
       while (true) {
@@ -570,120 +554,320 @@ export function AIQuestionPanel({
       }
       if (buffer) handleFrame(buffer);
       if (streamError) throw new Error(streamError);
-      if (!receivedText) throw new Error("The assistant returned an empty answer.");
+      if (!receivedText) throw new Error("No answer came back. Try again.");
     } catch (error) {
       if (controller.signal.aborted) return;
       setActiveTurn(null);
+      setQuestion((current) => current || input);
       setErrorText(error instanceof Error && error.message !== "UNAUTHENTICATED"
         ? error.message
-        : error instanceof Error ? "Your session has expired. Sign in again before asking a question." : "The assistant is temporarily unavailable.");
+        : error instanceof Error ? "Your session has ended. Sign in again to ask a question." : "The assistant isn't available right now. Try again in a moment.");
     } finally {
       if (requestController.current === controller) requestController.current = null;
       setBusy(false);
     }
   }
 
-  const chatId = title.toLowerCase().replaceAll(" ", "-") + "-question";
+  // Presentation from here on. Everything above is the conversation's logic.
+  const chatId = useId();
+  const page = layout === "page";
+  const conversations = useConversationHistory(scopedWorkspaceId, projectId);
+  const notionHistoryQuery = useQuery({
+    // The same request NotionTaskActionPanel makes, so the two share one copy.
+    queryKey: ["notion-task-action-history", scopedWorkspaceId, projectId],
+    enabled: Boolean(scopedWorkspaceId && projectId),
+    queryFn: async () => {
+      const { data, error } = await getSupabaseClient().from("integration_action_requests")
+        .select("id, input, status, safe_error_code, created_at, provider_page_url")
+        .eq("workspace_id", scopedWorkspaceId!).eq("project_id", projectId!)
+        .order("created_at", { ascending: false }).limit(10);
+      if (error) throw error;
+      return data as Array<Parameters<typeof fromNotionRow>[0]>;
+    },
+  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [running, setRunning] = useState<{ app: "calendar" | "notion"; work: PlanWork } | null>(null);
+  // What was prepared in each earlier turn, kept so the conversation still shows what came of it.
+  const [settled, setSettled] = useState(() => new Map<ChatTurn, { calendar: CalendarPlan | null; notion: NotionTaskPlan | null }>());
+  const empty = history.length === 0 && !activeTurn;
+  const resumeFollowing = useFollowBottom(
+    page || busy,
+    [history.length, activeTurn?.answer.length, activeTurn?.sources.length, calendarChoices.length, notionMappings.length, calendarPlan?.status, notionPlan?.status, errorText].join(),
+  );
 
-  return (
-    <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4">
-        <div><h2 className="text-sm font-bold text-[#eff4ff]">{title}</h2><p className="mt-1 text-xs leading-5 text-[#8190a9]">{description}</p></div>
-        {(history.length > 0 || activeTurn) && (
-          <button
-            className="inline-flex items-center gap-2 rounded-lg border border-[#35445c] px-3 py-2 text-xs font-semibold text-[#c5d0e3] hover:bg-[#202c41]"
-            disabled={busy}
-            onClick={() => {
-              restoreGeneration.current++;
-              setConversationId(null);
-              setHistory([]);
-              setActiveTurn(null);
-              setErrorText("");
-              setCalendarPlan(null);
-              setCalendarChoices([]);
-              setNotionPlan(null);
-              setNotionMappings([]);
-            }}
-            type="button"
-          ><RotateCcw size={13} />New chat</button>
-        )}
-      </header>
-      <div className="p-5 sm:p-6">
-        {disabledReason
-          ? <div className="rounded-xl border border-[#55516d] bg-[#25243b] p-5"><p className="text-sm font-bold text-[#d8d2f4]">{disabledReason}</p></div>
-          : <div className="rounded-xl border border-[#544b8b] bg-gradient-to-br from-[#28254c] to-[#18263f] p-5">
-            <div className="flex items-center gap-2 text-sm font-extrabold text-[#dad0ff]"><Sparkles size={16} />Ask ProjectOS</div>
-            <form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void askQuestion(); }}>
-              <label className="sr-only" htmlFor={chatId}>Ask a question</label>
-              <input className="min-w-0 flex-1 rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-3 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id={chatId} maxLength={4_000} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a follow-up or a project question" value={question} />
-              <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7868f9] px-4 py-3 text-sm font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={busy || !question.trim()} type="submit">{busy ? <LoaderCircle className="animate-spin" size={15} /> : <Sparkles size={15} />}{busy ? "Thinking…" : "Ask"}</button>
-            </form>
-            <p className="mt-3 text-[11px] leading-5 text-[#aab7cf]">Answers use authorized project records, Notion pages, selected Gmail conversations, imported chats, and connected calendars. Scheduling a meeting prepares an event for your confirmation.</p>
-            <div className="mt-3 flex flex-wrap gap-2">{suggestions.map((prompt) => <button className="rounded-full border border-[#384561] bg-[#202a42] px-3 py-1.5 text-[10px] font-semibold text-[#c4cfff] hover:border-[#857cdb] disabled:opacity-50" disabled={busy} key={prompt} onClick={() => void askQuestion(prompt)} type="button">{prompt}</button>)}</div>
-          </div>}
-        {errorText && <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">{errorText}</p>}
-        <div aria-live="polite" className="mt-5 space-y-5">
-          {history.map((turn, index) => <ChatTurnView key={"history-" + index} pending={false} turn={turn} />)}
-          {activeTurn && <ChatTurnView pending={busy} turn={activeTurn} />}
-        </div>
-        {notionMappings.length > 0 && (
-          <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4">
-            <h3 className="text-sm font-bold text-white">Choose a Notion task database</h3>
-            <div className="mt-3 flex flex-wrap gap-2">{notionMappings.map((mapping) => (
-              <button className="rounded-lg border border-[#665aa5] px-3 py-2 text-xs font-semibold text-[#e1dbff] disabled:opacity-50"
-                disabled={busy} key={mapping.id} onClick={() => {
-                  setBusy(true);
-                  void prepareNotionTask(notionRequest, mapping.id)
-                    .catch((cause: unknown) => setErrorText(cause instanceof Error ? cause.message : "The task could not be planned."))
-                    .finally(() => setBusy(false));
-                }} type="button">{mapping.name}</button>
-            ))}</div>
-          </div>
-        )}
-        {notionPlan && (
-          <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4">
-            <h3 className="text-sm font-bold text-white">{notionPlan.status === "succeeded" ? "Task created in Notion" : "Review Notion task"}</h3>
-            <p className="mt-2 text-sm font-semibold text-[#e9e5ff]">{notionPlan.input.title}</p>
-            <p className="mt-1 text-xs text-[#c1bce1]">{notionPlan.mappingName} · {notionPlan.input.status.replaceAll("_", " ")} · {notionPlan.input.priority} priority{notionPlan.input.deadline ? ` · Due ${notionPlan.input.deadline}` : ""}</p>
-            {notionPlan.input.description && <p className="mt-2 whitespace-pre-wrap text-xs text-[#b8b4d7]">{notionPlan.input.description}</p>}
-            {notionPlan.status === "pending_confirmation" && <div className="mt-4 flex gap-2">
-              <button className="rounded-lg bg-[#7868f9] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-                disabled={actionBusy} onClick={() => void confirmNotionTask()} type="button">{actionBusy ? "Creating…" : "Confirm and create task"}</button>
-              <button className="rounded-lg border border-[#544b8b] px-4 py-2.5 text-xs text-[#d9d1ff]"
-                onClick={() => setNotionPlan(null)} type="button">Cancel</button>
-            </div>}
-            {notionPlan.status === "reconciliation_required" && <button className="mt-4 rounded-lg border border-[#665aa5] px-4 py-2.5 text-xs font-bold text-[#e1dbff] disabled:opacity-50"
-              disabled={actionBusy} onClick={() => void confirmNotionTask()} type="button">Check Notion result</button>}
-            {notionPlan.status === "succeeded" && notionPlan.url && <a className="mt-3 block text-xs font-bold text-[#c6bfff] underline"
-              href={notionPlan.url} rel="noreferrer" target="_blank">Open verified Notion task</a>}
-          </div>
-        )}
-        {calendarChoices.length > 0 && <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4"><p className="text-sm font-bold text-white">Choose a calendar</p><div className="mt-3 flex flex-wrap gap-2">{calendarChoices.map((choice) => <button className="rounded-lg border border-[#665aa5] px-3 py-2 text-xs font-semibold text-[#e1dbff] disabled:opacity-50" disabled={busy} key={choice.id} onClick={() => { setBusy(true); void prepareCalendarAction(schedulingRequest, choice.id).catch((cause: unknown) => setErrorText(cause instanceof Error ? cause.message : "The event could not be planned.")).finally(() => setBusy(false)); }} type="button">{choice.name}</button>)}</div></div>}
-        {calendarPlan && <div className="mt-4 rounded-xl border border-[#544b8b] bg-[#1e1d39] p-4"><h3 className="text-sm font-bold text-white">{calendarPlan.status === "succeeded" ? "Event created" : "Review calendar event"}</h3><p className="mt-2 text-sm font-semibold text-[#e9e5ff]">{calendarPlan.input.summary}</p><p className="mt-1 text-xs text-[#c1bce1]">{calendarPlan.calendarName} · {new Date(calendarPlan.input.start_iso).toLocaleString()} – {new Date(calendarPlan.input.end_iso).toLocaleString()}</p>{calendarPlan.input.description && <p className="mt-2 whitespace-pre-wrap text-xs text-[#b8b4d7]">{calendarPlan.input.description}</p>}{calendarPlan.input.location && <p className="mt-1 text-xs text-[#b8b4d7]">Location: {calendarPlan.input.location}</p>}{calendarPlan.input.attendees.length > 0 && <p className="mt-1 text-xs text-[#b8b4d7]">Invitations: {calendarPlan.input.attendees.join(", ")}</p>}<p className="mt-1 text-xs text-[#b8b4d7]">{calendarPlan.input.create_meet ? "Google Meet requested" : "No Google Meet link requested"} · {calendarPlan.input.reminders_minutes.length ? `Reminders ${calendarPlan.input.reminders_minutes.join(", ")} minutes before` : "Calendar default reminder"}</p>{calendarPlan.rationale && <p className="mt-2 text-xs text-[#aaa6c6]">Plan rationale: {calendarPlan.rationale}</p>}{calendarPlan.busy.length > 0 && <p className="mt-3 rounded-lg border border-[#775d2e] bg-[#302716] px-3 py-2 text-xs text-[#f1dfaa]">This time overlaps {calendarPlan.busy.length} busy period{calendarPlan.busy.length === 1 ? "" : "s"} on the selected calendar. Review before confirming.</p>}{calendarPlan.status === "pending_confirmation" && <div className="mt-4 flex gap-2"><button className="rounded-lg bg-[#7868f9] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50" disabled={actionBusy} onClick={() => void confirmCalendarAction()} type="button">{actionBusy ? "Creating…" : "Confirm and create event"}</button><button className="rounded-lg border border-[#544b8b] px-4 py-2.5 text-xs text-[#d9d1ff]" onClick={() => setCalendarPlan(null)} type="button">Cancel</button></div>}{calendarPlan.status === "executing" || calendarPlan.status === "reconciliation_required" ? <button className="mt-4 rounded-lg border border-[#665aa5] px-4 py-2.5 text-xs font-bold text-[#e1dbff] disabled:opacity-50" disabled={actionBusy} onClick={() => void reconcileCalendarAction()} type="button">{actionBusy ? "Checking…" : "Check outcome"}</button> : null}{calendarPlan.status === "succeeded" && <div className="mt-3 flex flex-wrap gap-3">{calendarPlan.eventUrl && <a className="text-xs font-bold text-[#c6bfff] underline" href={calendarPlan.eventUrl} rel="noreferrer" target="_blank">Open Google Calendar event</a>}{calendarPlan.meetUrl && <a className="text-xs font-bold text-[#c6bfff] underline" href={calendarPlan.meetUrl} rel="noreferrer" target="_blank">Open Google Meet</a>}{calendarPlan.meetLinkPending && <p className="text-xs text-[#e6dba5]">The event is confirmed; Google Meet is still generating its link.</p>}</div>}</div>}
-        {(calendarHistoryQuery.data?.length ?? 0) > 0 && (
-          <section className="mt-5 border-t border-[#27344a] pt-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-[#9aaac5]">Recent calendar actions</h3>
-            <ul className="mt-2 divide-y divide-[#263246]">
-              {calendarHistoryQuery.data?.map((action) => (
-                <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs" key={action.id}>
-                  <div>
-                    <p className="font-semibold text-[#d9e3f3]">{action.input?.summary ?? "Calendar event"}</p>
-                    <p className="mt-0.5 text-[#8190a9]">
-                      {action.status.replaceAll("_", " ")}
-                      {action.input?.start_iso ? ` · ${new Date(action.input.start_iso).toLocaleString()}` : ""}
-                      {action.safe_error_code ? ` · ${action.safe_error_code.replaceAll("_", " ")}` : ""}
-                    </p>
-                  </div>
-                  {action.status === "succeeded" && action.result?.event_url && (
-                    <a className="font-bold text-[#b9adff]" href={action.result.event_url}
-                      rel="noreferrer" target="_blank">Open event</a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
+  // Approvals that are still open live in the conversation that prepared them, so only what happened is listed here.
+  const recentActions = [
+    ...(calendarHistoryQuery.data ?? []).map(fromCalendarRow),
+    ...(notionHistoryQuery.data ?? []).map(fromNotionRow),
+  ].filter((action) => action.status !== "pending_confirmation")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
+
+  function ask(text?: string) {
+    if (activeTurn && (calendarPlan || notionPlan)) {
+      const turn = activeTurn;
+      const plans = { calendar: calendarPlan, notion: notionPlan };
+      setSettled((current) => new Map(current).set(turn, plans));
+    }
+    // Anything still opening would land on top of the new question.
+    restoreGeneration.current++;
+    setOpeningId(null);
+    resumeFollowing();
+    void askQuestion(text).then(() => queryClient.invalidateQueries({ queryKey: conversationHistoryKey(scopedWorkspaceId, projectId) }));
+  }
+
+  // A question started elsewhere, such as on Home, is asked once, with this render's state, even when development renders twice.
+  const latest = useRef({ ask, onInitialQuestionAsked });
+  useEffect(() => { latest.current = { ask, onInitialQuestionAsked }; });
+  useEffect(() => {
+    if (!initialQuestion) return;
+    const timer = window.setTimeout(() => {
+      latest.current.ask(initialQuestion);
+      latest.current.onInitialQuestionAsked?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialQuestion]);
+
+  function clearConversation() {
+    restoreGeneration.current++;
+    setConversationId(null);
+    setHistory([]);
+    setActiveTurn(null);
+    setErrorText("");
+    setCalendarPlan(null);
+    setCalendarChoices([]);
+    setNotionPlan(null);
+    setNotionMappings([]);
+    setOpeningId(null);
+    setSettled(new Map());
+  }
+
+  function startNewChat() {
+    clearConversation();
+    setHistoryOpen(false);
+    document.getElementById(chatId)?.focus();
+  }
+
+  async function openConversation(id: string) {
+    setHistoryOpen(false);
+    if (busy || actionBusy || id === conversationId) return;
+    const generation = ++restoreGeneration.current;
+    setOpeningId(id);
+    const { data, error } = await getSupabaseClient().from("assistant_turns")
+      .select("question, answer, sources").eq("conversation_id", id)
+      .order("created_at", { ascending: false }).limit(30);
+    if (restoreGeneration.current !== generation) return;
+    setOpeningId(null);
+    if (error) {
+      setErrorText("That conversation didn't open. Try again.");
+      return;
+    }
+    clearConversation();
+    resumeFollowing();
+    setConversationId(id);
+    setHistory((data ?? []).reverse().map((turn) => ({
+      question: turn.question,
+      answer: turn.answer,
+      sources: sourcesSchema.safeParse(turn.sources).data ?? [],
+    })));
+  }
+
+  async function deleteConversation(conversation: ConversationSummary) {
+    const confirmed = await confirmAction({
+      title: "Delete this conversation?",
+      description: "Its questions and answers are deleted for good. Anything it created in your apps stays there.",
+      confirmLabel: "Delete conversation",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    const { error } = await getSupabaseClient().from("assistant_conversations").delete().eq("id", conversation.id);
+    if (error) {
+      setErrorText("The conversation wasn't deleted. Try again.");
+      return;
+    }
+    if (conversation.id === conversationId) clearConversation();
+    void queryClient.invalidateQueries({ queryKey: conversationHistoryKey(scopedWorkspaceId, projectId) });
+  }
+
+  async function run(app: "calendar" | "notion", work: PlanWork, action: () => Promise<void>) {
+    setRunning({ app, work });
+    try {
+      await action();
+    } finally {
+      setRunning(null);
+      void queryClient.invalidateQueries({ queryKey: [app === "calendar" ? "calendar-action-history" : "notion-task-action-history", scopedWorkspaceId, projectId] });
+    }
+  }
+
+  function chooseCalendar(resourceId: string) {
+    setBusy(true);
+    void prepareCalendarAction(schedulingRequest, resourceId)
+      .catch((cause: unknown) => setErrorText(cause instanceof Error ? cause.message : "The event couldn't be prepared."))
+      .finally(() => setBusy(false));
+  }
+
+  function chooseNotionDatabase(mappingId: string) {
+    setBusy(true);
+    void prepareNotionTask(notionRequest, mappingId)
+      .catch((cause: unknown) => setErrorText(cause instanceof Error ? cause.message : "The task couldn't be prepared."))
+      .finally(() => setBusy(false));
+  }
+
+  const dismiss = (actionId: string) => setDismissed((ids) => [...ids, actionId]);
+  const hasActions = calendarChoices.length > 0 || notionMappings.length > 0 || calendarPlan !== null || notionPlan !== null;
+  const actions = hasActions && (
+    <>
+      {notionMappings.length > 0 && <PlanChoice disabled={busy} label="Notion databases" onChoose={chooseNotionDatabase} options={notionMappings} />}
+      {notionPlan && (dismissed.includes(notionPlan.actionId)
+        ? <p className="text-sm text-muted-foreground">You cancelled this task, so nothing was created in Notion.</p>
+        : (
+          <NotionPlanCard
+            disabled={actionBusy && running?.app !== "notion"}
+            onApprove={() => void run("notion", "approve", confirmNotionTask)}
+            onCancel={() => dismiss(notionPlan.actionId)}
+            onCheck={() => void run("notion", "check", confirmNotionTask)}
+            plan={notionPlan}
+            working={running?.app === "notion" ? running.work : null}
+          />
+        ))}
+      {calendarChoices.length > 0 && <PlanChoice disabled={busy} label="Calendars" onChoose={chooseCalendar} options={calendarChoices} />}
+      {calendarPlan && (dismissed.includes(calendarPlan.actionId)
+        ? <p className="text-sm text-muted-foreground">You cancelled this event, so nothing was created in Google Calendar.</p>
+        : (
+          <CalendarPlanCard
+            disabled={actionBusy && running?.app !== "calendar"}
+            onApprove={() => void run("calendar", "approve", confirmCalendarAction)}
+            onCancel={() => dismiss(calendarPlan.actionId)}
+            onCheck={() => void run("calendar", "check", reconcileCalendarAction)}
+            plan={calendarPlan}
+            working={running?.app === "calendar" ? running.work : null}
+          />
+        ))}
+    </>
+  );
+  function outcomeOf(turn: ChatTurn) {
+    const plans = settled.get(turn);
+    if (!plans) return undefined;
+    const { calendar, notion } = plans;
+    return (
+      <div className="space-y-2">
+        {notion && <PlanOutcome app="notion" cancelled={dismissed.includes(notion.actionId)} status={notion.status} title={notion.input.title} url={notion.url} />}
+        {calendar && (
+          <PlanOutcome
+            app="google-calendar"
+            cancelled={dismissed.includes(calendar.actionId)}
+            status={calendar.status}
+            title={calendar.input.summary}
+            url={calendar.eventUrl}
+            when={eventTime(calendar.input.start_iso, calendar.input.end_iso)}
+          />
         )}
       </div>
-    </section>
+    );
+  }
+  const preparing = activeTurn && (combinedActionIntent(activeTurn.question) || schedulingIntent(activeTurn.question) || notionTaskIntent(activeTurn.question));
+
+  const rail = (
+    <ConversationSidebar
+      activeId={conversationId}
+      conversations={conversations.data ?? []}
+      disabled={busy || actionBusy}
+      onDelete={(conversation) => void deleteConversation(conversation)}
+      onNew={startNewChat}
+      onOpen={(id) => void openConversation(id)}
+      onRetry={() => void conversations.refetch()}
+      status={conversations.status}
+    >
+      <RecentActions actions={recentActions} />
+    </ConversationSidebar>
+  );
+
+  const header = (
+    <div className={cn("flex items-center gap-1", page ? "sticky top-14 z-20 h-14 border-b bg-background/90 px-3 backdrop-blur-md sm:px-5 lg:top-0" : "justify-end")}>
+      {scopePicker && <div className="mr-auto min-w-0">{scopePicker}</div>}
+      {!empty && (
+        <Button className={cn(page && "xl:hidden")} disabled={busy} onClick={startNewChat} variant="ghost">
+          <SquarePen aria-hidden="true" /><span className="max-sm:sr-only">New chat</span>
+        </Button>
+      )}
+      <Sheet onOpenChange={setHistoryOpen} open={historyOpen}>
+        <SheetTrigger asChild>
+          <Button className={cn(page && "xl:hidden")} variant="ghost"><History aria-hidden="true" /><span className="max-sm:sr-only">History</span></Button>
+        </SheetTrigger>
+        <SheetContent side="right" title="History">{rail}</SheetContent>
+      </Sheet>
+    </div>
+  );
+
+  const body = (
+    <div className={cn("mx-auto flex w-full max-w-3xl flex-1 flex-col", page && "px-4 sm:px-6")}>
+      {openingId
+        ? <LoadingLine className="my-auto justify-center py-16">Opening the conversation</LoadingLine>
+        : empty
+          ? (
+            <ConversationWelcome
+              className={page ? undefined : "py-6"}
+              description={disabledReason ? undefined : description}
+              disabled={busy || Boolean(disabledReason)}
+              onAsk={ask}
+              suggestions={disabledReason ? [] : suggestions}
+              title={title}
+            >
+              {disabledReason
+                ? <Notice className="mt-5 max-w-xl" tone="neutral">{disabledReason}</Notice>
+                : <ConnectedAppsLine className="mt-4" workspaceId={scopedWorkspaceId} />}
+            </ConversationWelcome>
+          )
+          : (
+            <div aria-busy={busy} aria-label="Conversation" className="space-y-10 py-8" role="log">
+              {history.map((turn, index) => <ChatTurnView actions={outcomeOf(turn)} key={`${conversationId}-${index}`} turn={turn} />)}
+              {activeTurn && (
+                <ChatTurnView
+                  actions={actions}
+                  pending={busy}
+                  turn={activeTurn}
+                  working={preparing ? "Getting that ready for you to check" : undefined}
+                />
+              )}
+            </div>
+          )}
+      <div className="sticky bottom-0 z-10 mt-auto bg-linear-to-t from-background from-75% to-transparent pt-8 pb-4">
+        {errorText && <Notice className="mb-3 shadow-sm" onDismiss={() => setErrorText("")} tone="danger">{errorText}</Notice>}
+        {disabledReason ? !empty && <Notice tone="neutral">{disabledReason}</Notice> : (
+          <>
+            <AskBox
+              busy={busy}
+              id={chatId}
+              label={empty ? "Ask a question" : "Ask a follow-up"}
+              onChange={setQuestion}
+              onSubmit={() => ask()}
+              placeholder={empty ? (projectId ? "Ask about this project" : "Ask about your work") : "Ask a follow-up"}
+              value={question}
+            />
+            <p className="mt-2 px-2 text-center text-xs text-pretty text-subtle-foreground">Answers can miss things, so check the sources.</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  if (!page) {
+    return (
+      <section aria-label="Assistant" className="flex flex-col">
+        {header}
+        {body}
+      </section>
+    );
+  }
+  return (
+    <div className="flex min-h-[calc(100svh-3.5rem)] lg:min-h-svh">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {header}
+        {body}
+      </div>
+      <aside aria-label="Conversations and actions" className="sticky top-0 hidden h-svh w-76 shrink-0 flex-col border-l bg-sidebar xl:flex">{rail}</aside>
+    </div>
   );
 }
