@@ -1,5 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AIQuestionPanel } from "@/ai/ai-question-panel";
+import { questionFrom } from "@/ai/handover";
 import { NotionTaskActionPanel } from "@/ai/notion-task-action-panel";
 import { useProject } from "@/projects/project-context";
 import { useWorkspace } from "@/workspaces/workspace-context";
@@ -7,6 +8,8 @@ import { useWorkspace } from "@/workspaces/workspace-context";
 export default function ProjectAiTab() {
   const project = useProject();
   const { workspace, role } = useWorkspace();
+  const location = useLocation();
+  const navigate = useNavigate();
   const canManage = role === "owner" || role === "admin";
   const archived = project.status !== "active";
   const disabledReason = workspace?.assistant_disabled
@@ -18,7 +21,10 @@ export default function ProjectAiTab() {
       <AIQuestionPanel
         description="Ask about this project's messages, tasks and decisions, and anything connected that's shared with it. You can also ask for a task or a meeting. Nothing is created until you approve it."
         disabledReason={disabledReason}
+        // A question started on the overview arrives in the navigation state, and is asked once.
+        initialQuestion={disabledReason ? undefined : questionFrom(location.state)}
         key={project.id}
+        onHandover={() => navigate(location.pathname, { replace: true, state: null })}
         scope={{ project_id: project.id }}
         suggestions={["Where does this project stand?", "What's still open, and what's at risk?", "What have we decided, and why?"]}
         title={`Ask about ${project.name}`}

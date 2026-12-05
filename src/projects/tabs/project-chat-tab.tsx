@@ -1,11 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ClipboardList, Send, Sparkles, Trash2, Wifi, WifiOff } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ClipboardPlus, MessagesSquare, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { AskBox } from "@/ai/ask-box";
+import { AssistantIcon } from "@/components/brand/assistant-icon";
+import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/confirm";
+import { Checkbox } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
+import { Status } from "@/components/ui/status";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
+import { clockTime, dayHeading, fullDateTime } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useProject } from "@/projects/project-context";
 import MessageTaskDialog, { type TaskSourceMessage } from "@/projects/message-task-dialog";
 import AIExtractionReview, { type ExtractedProposal } from "@/projects/ai-extraction-review";
-import { z } from "zod";
+import { useWorkspace } from "@/workspaces/workspace-context";
 
 type Message = {
   id: string;
@@ -20,6 +33,9 @@ type Message = {
 
 type Profile = { id: string; display_name: string; avatar_url: string | null };
 const PAGE_SIZE = 50;
+const MAX_SELECTED = 10;
+/** Messages from the same person this close together read as one. */
+const RUN_GAP_MS = 5 * 60_000;
 const extractionResponseSchema = z.object({
   proposals: z.array(z.object({
     kind: z.enum(["task", "decision"]),
@@ -36,13 +52,13 @@ function safeExtractionError(error: unknown) {
   const status = typeof error === "object" && error !== null && "context" in error
     ? (error.context as { status?: number } | undefined)?.status
     : undefined;
-  if (status === 401) return "Your session has expired. Sign in again before extracting actions.";
-  if (status === 403) return "The assistant is disabled or you no longer have access to this project.";
-  if (status === 409) return "Archived projects are read-only.";
-  if (status === 413) return "Those messages are too long to analyze together. Select fewer messages.";
-  if (status === 429) return "This workspace has reached its AI request limit. Try again later.";
-  if (status === 400) return "One or more selected messages changed or are no longer available. Refresh the chat and try again.";
-  return "The project assistant couldn't extract actions. No project records were changed.";
+  if (status === 401) return "Your session has ended. Sign in again, then try once more.";
+  if (status === 403) return "The assistant is turned off, or you no longer have access to this project.";
+  if (status === 409) return "This project is archived, so nothing can be added to it.";
+  if (status === 413) return "Those messages are too long to read together. Choose fewer.";
+  if (status === 429) return "This workspace has reached its limit for the assistant. Try again later.";
+  if (status === 400) return "Some of those messages changed or were deleted. Reload the chat and try again.";
+  return "The assistant couldn't read those messages. Nothing was added to the project.";
 }
 
 function mergeMessages(current: Message[] | undefined, incoming: Message[]) {
@@ -73,15 +89,42 @@ async function fetchProjectMessages(projectId: string): Promise<Message[]> {
   return result;
 }
 
+/** Days, each with its messages, and whether a message continues the one before it. */
+function byDay(messages: Message[]) {
+  const days: { key: string; label: string; items: { message: Message; continues: boolean }[] }[] = [];
+  let previous: Message | null = null;
+  for (const message of messages) {
+    const label = dayHeading(message.created_at);
+    let day = days.at(-1);
+    if (!day || day.label !== label) {
+      day = { key: message.id, label, items: [] };
+      days.push(day);
+      previous = null;
+    }
+    const continues = previous !== null && previous.sender_id === message.sender_id && !previous.deleted_at
+      && new Date(message.created_at).getTime() - new Date(previous.created_at).getTime() < RUN_GAP_MS;
+    day.items.push({ message, continues });
+    previous = message;
+  }
+  return days;
+}
+
+const excerpt = (body: string, length = 48) => (body.length > length ? `${body.slice(0, length).trimEnd()}…` : body);
+
 export default function ProjectChatTab({ currentUserId }: { currentUserId: string }) {
   const project = useProject();
+  const { workspace } = useWorkspace();
   const queryClient = useQueryClient();
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
+  // Follow new messages only while the reader is already at the newest one.
+  const followRef = useRef(true);
+  const errorId = useId();
   const [connection, setConnection] = useState("Connecting");
   const [messageText, setMessageText] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [busy, setBusy] = useState(false);
   const [taskSource, setTaskSource] = useState<TaskSourceMessage | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(() => new Set());
   const [extractBusy, setExtractBusy] = useState(false);
   const [extractError, setExtractError] = useState("");
@@ -92,8 +135,8 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
     queryKey: messagesKey,
     queryFn: () => fetchProjectMessages(project.id),
   });
-  const messages = messagesQuery.data ?? [];
-  const senderIds = useMemo(() => [...new Set((messagesQuery.data ?? []).map((message) => message.sender_id))].sort(), [messagesQuery.data]);
+  const messages = useMemo(() => messagesQuery.data ?? [], [messagesQuery.data]);
+  const senderIds = useMemo(() => [...new Set(messages.map((message) => message.sender_id))].sort(), [messages]);
 
   const profilesQuery = useQuery({
     queryKey: ["project-message-profiles", project.id, senderIds],
@@ -139,11 +182,11 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
   }, [project.id, queryClient, messagesKey]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const log = logRef.current;
+    if (log && followRef.current) log.scrollTop = log.scrollHeight;
   }, [messages.length]);
 
-  async function sendMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function sendMessage() {
     const body = messageText.trim();
     if (!body || body.length > 5000 || project.status !== "active") return;
     setBusy(true);
@@ -151,14 +194,22 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
     const { error } = await getSupabaseClient().from("messages").insert({ project_id: project.id, body });
     setBusy(false);
     if (error) {
-      setSubmitError("Your message wasn't sent. Check your access and connection, then try again.");
+      setSubmitError("Your message wasn't sent. Check your connection and access to the project, then try again.");
       return;
     }
     setMessageText("");
+    followRef.current = true;
     await messagesQuery.refetch();
   }
 
   async function deleteMessage(message: Message) {
+    const confirmed = await confirmAction({
+      title: "Delete this message?",
+      description: "Everyone in the project will see that a message was deleted, but not what it said.",
+      confirmLabel: "Delete message",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const { data, error } = await getSupabaseClient().from("messages")
       .update({ deleted_at: new Date().toISOString() })
       .eq("id", message.id)
@@ -166,7 +217,7 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
       .select("id")
       .maybeSingle();
     if (error || !data) {
-      setSubmitError("We couldn't remove that message. It may already be unavailable.");
+      setSubmitError("We couldn't delete that message. It may already be gone.");
       return;
     }
     setSelectedMessageIds((current) => {
@@ -177,8 +228,23 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
     await messagesQuery.refetch();
   }
 
+  function toggleSelected(messageId: string, selected: boolean) {
+    setSelectedMessageIds((current) => {
+      const next = new Set(current);
+      if (selected) next.add(messageId);
+      else next.delete(messageId);
+      return next;
+    });
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelectedMessageIds(new Set());
+    setExtractError("");
+  }
+
   async function extractActions() {
-    if (selectedMessageIds.size === 0 || selectedMessageIds.size > 10 || extractBusy) return;
+    if (selectedMessageIds.size === 0 || selectedMessageIds.size > MAX_SELECTED || extractBusy) return;
     setExtractBusy(true);
     setExtractError("");
     try {
@@ -190,87 +256,212 @@ export default function ProjectChatTab({ currentUserId }: { currentUserId: strin
       if (!parsed.success) throw new Error("INVALID_AI_EXTRACTION");
       setExtractionProposals(parsed.data.proposals as ExtractedProposal[]);
       setSelectedMessageIds(new Set());
+      setSelecting(false);
     } catch (error) {
       setExtractError(error instanceof Error && error.message === "INVALID_AI_EXTRACTION"
-        ? "The assistant returned proposals we couldn't validate. No project records were changed."
+        ? "The assistant's suggestions couldn't be checked, so nothing was added. Try again."
         : safeExtractionError(error));
     } finally {
       setExtractBusy(false);
     }
   }
 
-  const isConnected = connection === "SUBSCRIBED";
+  const active = project.status === "active";
+  const canFind = active && !workspace?.assistant_disabled && messages.some((message) => !message.deleted_at);
+  const authorOf = (message: Message) => profiles.get(message.sender_id)?.display_name ?? (message.sender_id === currentUserId ? "You" : "Someone in the project");
+  const selectedCount = selectedMessageIds.size;
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(260px,.8fr)]">
-      <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4">
-          <div><h2 className="text-sm font-bold text-[#eff4ff]">Project conversation</h2><p className="mt-1 text-xs text-[#8190a9]">Messages are visible to authorized project members.</p></div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {selectedMessageIds.size > 0 && <button className="inline-flex items-center gap-1.5 rounded-lg border border-[#514a84] bg-[#29264c] px-3 py-2 text-[10px] font-bold text-[#d3ccff] hover:bg-[#36315e] disabled:opacity-50" disabled={extractBusy || project.status !== "active"} onClick={() => void extractActions()} type="button"><Sparkles size={13} />{extractBusy ? "Reviewing…" : `Extract actions (${selectedMessageIds.size}/10)`}</button>}
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[10px] font-semibold ${isConnected ? "bg-[#18342f] text-[#8bd8c7]" : "bg-[#3d2b30] text-[#ffb9c6]"}`}>
-              {isConnected ? <Wifi size={13} /> : <WifiOff size={13} />}{isConnected ? "Live" : connection === "Connecting" ? "Connecting" : "Reconnecting"}
-            </span>
-          </div>
-        </header>
-
-        {extractError && <p className="mx-4 mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-xs text-[#ffd0d8]" role="alert">{extractError}</p>}
-
-        <div aria-live="polite" className="max-h-[62vh] min-h-[340px] space-y-4 overflow-y-auto px-4 py-5 sm:px-6" role="log" aria-label="Project messages">
-          {messagesQuery.isLoading && <p className="py-12 text-center text-sm text-[#8c9ab2]" role="status">Loading messages…</p>}
-          {messagesQuery.isError && <div className="rounded-lg border border-[#743749] bg-[#3d1f2c] p-4 text-sm text-[#ffd0d8]" role="alert">Messages couldn't load. <button className="ml-2 font-bold underline" onClick={() => void messagesQuery.refetch()} type="button">Retry</button></div>}
-          {!messagesQuery.isLoading && !messagesQuery.isError && messages.length === 0 && <div className="py-14 text-center"><MessageSquarePlaceholder /><p className="mt-3 text-sm font-semibold text-white">Start the conversation</p><p className="mt-1 text-xs text-[#8c9ab2]">Messages you send are stored with this project.</p></div>}
-          {messages.map((message) => {
-            const own = message.sender_id === currentUserId;
-            const author = profiles.get(message.sender_id)?.display_name ?? (own ? "You" : "Project member");
-            const selected = selectedMessageIds.has(message.id);
-            const selectionAtLimit = selectedMessageIds.size >= 10 && !selected;
-            return (
-              <article className={`flex items-start gap-2.5 ${own ? "flex-row-reverse" : ""}`} key={message.id}>
-                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#3f4784] text-[10px] font-extrabold text-white">{author.slice(0, 1).toUpperCase()}</span>
-                <div className={`max-w-[88%] rounded-xl border px-3.5 py-2.5 ${own ? "border-[#504b88] bg-[#302e58]" : "border-[#34425c] bg-[#202c40]"}`}>
-                  <div className="flex items-center gap-2"><p className="text-[11px] font-bold text-[#c1b8ff]">{author}</p><time className="text-[10px] text-[#8291ab]">{new Date(message.created_at).toLocaleString()}</time>
-                    {own && !message.deleted_at && project.status === "active" && <button aria-label="Delete your message" className="ml-auto rounded p-1 text-[#8291ab] hover:bg-[#442f46] hover:text-[#ffb3c0]" onClick={() => void deleteMessage(message)} type="button"><Trash2 size={12} /></button>}
-                  </div>
-                  <p className={`mt-1 whitespace-pre-wrap break-words text-[13px] leading-6 ${message.deleted_at ? "italic text-[#8794aa]" : "text-[#e2e8f3]"}`}>{message.deleted_at ? "Message deleted" : message.body}</p>
-                  {!message.deleted_at && project.status === "active" && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <button className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] font-semibold text-[#b7adff] hover:bg-[#29264c]" onClick={() => setTaskSource({ id: message.id, body: message.body })} type="button"><ClipboardList size={12} /> Create task from message</button>
-                    <label className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] font-semibold text-[#9babc3] hover:bg-[#202942]"><input aria-label={`Select message ${message.project_sequence} for AI extraction`} checked={selected} className="accent-[#8978ff]" disabled={selectionAtLimit || extractBusy} onChange={(event) => setSelectedMessageIds((current) => {
-                      const next = new Set(current);
-                      if (event.target.checked) next.add(message.id);
-                      else next.delete(message.id);
-                      return next;
-                    })} type="checkbox" /> Include for AI extraction</label>
-                  </div>}
-                </div>
-              </article>
-            );
-          })}
-          <div ref={bottomRef} />
-        </div>
-
-        <div className="border-t border-[#29354b] px-4 py-4 sm:px-5">
-          {project.status !== "active" ? <p className="text-sm text-[#929db2]">This archived project is read-only.</p> : (
-            <form className="flex items-end gap-2" onSubmit={sendMessage}>
-              <label className="sr-only" htmlFor="project-message">Write a message</label>
-              <textarea aria-describedby={submitError ? "message-error" : undefined} className="min-h-11 max-h-32 flex-1 resize-y rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] placeholder:text-[#6f7d94]" id="project-message" maxLength={5000} onChange={(event) => setMessageText(event.target.value)} placeholder="Write a message…" value={messageText} />
-              <button aria-label="Send message" className="grid size-11 shrink-0 place-items-center rounded-lg bg-[#7868f9] text-white hover:bg-[#8c7bff] disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || !messageText.trim()} type="submit"><Send size={16} /></button>
-            </form>
+    <>
+      <section aria-label="Project chat" className="flex h-[clamp(28rem,calc(100svh-20rem),60rem)] flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
+        <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2.5 sm:px-5">
+          {selecting ? (
+            <>
+              <p className="text-13 font-medium" role="status">
+                {selectedCount === 0 ? `Choose up to ${MAX_SELECTED} messages to look through` : `${selectedCount} of ${MAX_SELECTED} chosen`}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button disabled={extractBusy} onClick={stopSelecting} size="sm" variant="ghost">Cancel</Button>
+                <Button disabled={selectedCount === 0} loading={extractBusy} onClick={() => void extractActions()} size="sm">
+                  {!extractBusy && <AssistantIcon className="h-3.5" />}Find tasks and decisions
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-13 text-muted-foreground">
+                <ConnectionStatus connection={connection} />
+                <span>{project.visibility === "private" ? "Only people in this project can read it." : "Everyone in the workspace can read it."}</span>
+              </p>
+              {canFind && (
+                <Button onClick={() => setSelecting(true)} size="sm" variant="outline">
+                  <AssistantIcon className="h-3.5 text-brand" />Find tasks and decisions
+                </Button>
+              )}
+            </>
           )}
-          {submitError && <p className="mt-2 text-xs text-[#ffb9c6]" id="message-error" role="alert">{submitError}</p>}
+        </header>
+        {extractError && <Notice className="mx-4 mt-3" onDismiss={() => setExtractError("")} tone="danger">{extractError}</Notice>}
+        {connection !== "SUBSCRIBED" && connection !== "Connecting" && (
+          <p className="border-b bg-warning-soft px-4 py-2 text-13 text-pretty sm:px-5">New messages will appear when the connection returns. Nothing you've sent is lost.</p>
+        )}
+
+        {messagesQuery.isPending ? (
+          <div className="flex-1 p-4"><SkeletonList label="Loading messages" rows={4} /></div>
+        ) : messagesQuery.isError ? (
+          <div className="flex-1 p-4"><ErrorState onRetry={() => void messagesQuery.refetch()} retrying={messagesQuery.isFetching} title="Messages didn't load" /></div>
+        ) : messages.length === 0 ? (
+          <div className="grid flex-1 place-items-center p-4">
+            <EmptyState className="border-0" icon={<MessagesSquare />} title="Start the conversation">
+              {active ? "Messages here stay with the project, so the team and the assistant can find them later." : "Nothing was said here before the project was archived."}
+            </EmptyState>
+          </div>
+        ) : (
+          <div
+            aria-label="Messages"
+            className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset sm:px-3"
+            onScroll={(event) => {
+              const log = event.currentTarget;
+              followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+            }}
+            ref={logRef}
+            role="log"
+            tabIndex={0}
+          >
+            {byDay(messages).map((day) => (
+              <div key={day.key}>
+                {/* Messages pass under the day while it's pinned, so the band fades them out rather than cutting through them. */}
+                <h2 className="sticky top-0 z-10 -mx-2 flex justify-center bg-linear-to-b from-card from-60% to-transparent px-2 pt-3 pb-2 sm:-mx-3 sm:px-3">
+                  <span className="rounded-full border bg-card px-2.5 py-0.5 text-xs font-medium text-muted-foreground shadow-xs">{day.label}</span>
+                </h2>
+                <ul>
+                  {day.items.map(({ message, continues }) => (
+                    <MessageRow
+                      active={active}
+                      author={authorOf(message)}
+                      continues={continues}
+                      key={message.id}
+                      message={message}
+                      onCreateTask={() => setTaskSource({ id: message.id, body: message.body })}
+                      onDelete={() => void deleteMessage(message)}
+                      onSelect={(selected) => toggleSelected(message.id, selected)}
+                      own={message.sender_id === currentUserId}
+                      selectDisabled={extractBusy || (!selectedMessageIds.has(message.id) && selectedCount >= MAX_SELECTED)}
+                      selected={selectedMessageIds.has(message.id)}
+                      selecting={selecting}
+                    />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="border-t bg-muted/40 p-3 sm:p-4">
+          {active ? (
+            <AskBox
+              busy={busy}
+              compact
+              describedBy={submitError ? errorId : undefined}
+              label="Write a message"
+              maxLength={5000}
+              onChange={setMessageText}
+              onSubmit={() => void sendMessage()}
+              placeholder="Write a message"
+              submitLabel="Send"
+              value={messageText}
+            />
+          ) : (
+            <p className="text-13 text-muted-foreground">This project is archived, so the chat can be read but not added to.</p>
+          )}
+          {submitError && <p className="mt-2 text-13 font-medium text-danger" id={errorId} role="alert">{submitError}</p>}
         </div>
       </section>
 
-      <aside className="space-y-4">
-        <section className="rounded-xl border border-[#26344a] bg-[#121a29] p-5"><h2 className="text-sm font-bold text-[#eff4ff]">Conversation guide</h2><ul className="mt-3 list-disc space-y-2 pl-4 text-xs leading-5 text-[#8c9ab2]"><li>Keep each message focused on project work.</li><li>Use the Tasks tab to track assignments and deadlines.</li><li>Use Decisions to record choices the team needs to revisit.</li></ul></section>
-        {!isConnected && <p className="rounded-lg border border-[#6b3347] bg-[#3d1f2c] px-4 py-3 text-xs leading-5 text-[#ffd0d8]" role="status">Live updates are disconnected. The chat will catch up from the server when the connection returns.</p>}
-      </aside>
       {taskSource && <MessageTaskDialog key={taskSource.id} message={taskSource} onClose={() => setTaskSource(null)} project={project} />}
       {extractionProposals && <AIExtractionReview key={JSON.stringify(extractionProposals.map((item) => item.source.id))} onClose={() => setExtractionProposals(null)} project={project} proposals={extractionProposals} />}
-    </div>
+    </>
   );
 }
 
-function MessageSquarePlaceholder() {
-  return <span aria-hidden="true" className="mx-auto grid size-10 place-items-center rounded-xl bg-[#29264c] text-lg text-[#aba2ff]">…</span>;
+function ConnectionStatus({ connection }: { connection: string }) {
+  if (connection === "SUBSCRIBED") return <Status tone="success">Live</Status>;
+  if (connection === "Connecting") return <Status pulse tone="neutral">Connecting</Status>;
+  return <Status tone="warning">Reconnecting</Status>;
+}
+
+type MessageRowProps = {
+  message: Message;
+  author: string;
+  own: boolean;
+  /** Follows a message from the same person moments before, so the name and picture aren't repeated. */
+  continues: boolean;
+  active: boolean;
+  selecting: boolean;
+  selected: boolean;
+  /** While the assistant is reading, or once as many as it can read are chosen. */
+  selectDisabled: boolean;
+  onSelect: (selected: boolean) => void;
+  onCreateTask: () => void;
+  onDelete: () => void;
+};
+
+function MessageRow({ message, author, own, continues, active, selecting, selected, selectDisabled, onSelect, onCreateTask, onDelete }: MessageRowProps) {
+  const deleted = Boolean(message.deleted_at);
+  const actions = active && !deleted && !selecting;
+  // The lightest text doesn't keep its contrast on the tint of a chosen message.
+  const timeTone = selected ? "text-muted-foreground" : "text-subtle-foreground";
+
+  return (
+    <li className={cn("group relative flex gap-3 rounded-lg px-2 py-1 transition-colors sm:px-3", !continues && "mt-3", selected ? "bg-accent/70" : "hover:bg-muted/60 focus-within:bg-muted/60")}>
+      {selecting && (
+        <label className="-my-1 -ml-1 grid w-7 shrink-0 cursor-pointer place-items-center self-stretch">
+          {!deleted && (
+            <Checkbox
+              aria-label={`Choose ${author}'s message: ${excerpt(message.body)}`}
+              checked={selected}
+              disabled={selectDisabled}
+              onChange={(event) => onSelect(event.target.checked)}
+            />
+          )}
+        </label>
+      )}
+      <div className="w-8 shrink-0 pt-0.5">
+        {continues ? (
+          <time className={cn("block pt-0.5 text-right text-[0.6875rem] opacity-0 group-hover:opacity-100", timeTone)} dateTime={message.created_at} title={fullDateTime(message.created_at)}>
+            {clockTime(message.created_at)}
+          </time>
+        ) : (
+          <Avatar name={author} />
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        {!continues && (
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-sm font-semibold">{author}</span>
+            <time className={cn("text-xs", timeTone)} dateTime={message.created_at} title={fullDateTime(message.created_at)}>{clockTime(message.created_at)}</time>
+          </p>
+        )}
+        <p className={cn("text-sm leading-6 text-pretty whitespace-pre-wrap wrap-anywhere", deleted && "text-muted-foreground italic")}>
+          {deleted ? "This message was deleted." : message.body}
+        </p>
+      </div>
+      {actions && (
+        <div className="absolute -top-3 right-2 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:static pointer-coarse:self-start pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none">
+          <Tooltip content="Create a task">
+            <Button aria-label={`Create a task from ${own ? "your" : `${author}'s`} message`} className="size-7 text-muted-foreground pointer-coarse:size-9" onClick={onCreateTask} size="icon" variant="ghost">
+              <ClipboardPlus aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          {own && (
+            <Tooltip content="Delete">
+              <Button aria-label="Delete your message" className="size-7 text-muted-foreground hover:text-danger pointer-coarse:size-9" onClick={onDelete} size="icon" variant="ghost">
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          )}
+        </div>
+      )}
+    </li>
+  );
 }

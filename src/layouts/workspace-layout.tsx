@@ -28,7 +28,8 @@ export default function WorkspaceLayout() {
   const activeWorkspaceId = useAppStore((state) => state.activeWorkspaceId);
   const setActiveWorkspaceId = useAppStore((state) => state.setActiveWorkspaceId);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
+  // A new key each time it opens, so the form starts empty, while closing still animates.
+  const [projectDialog, setProjectDialog] = useState({ open: false, key: 0 });
 
   const workspacesQuery = useQuery({
     queryKey: ["workspaces", user?.id],
@@ -53,7 +54,7 @@ export default function WorkspaceLayout() {
     queryFn: async () => {
       const { data, error } = await getSupabaseClient()
         .from("projects")
-        .select("id, workspace_id, name, description, color, status, visibility")
+        .select("id, workspace_id, name, description, color, status, visibility, deadline")
         .eq("workspace_id", workspaceId!)
         .order("created_at", { ascending: true })
         .limit(100);
@@ -119,7 +120,7 @@ export default function WorkspaceLayout() {
     projects: projectsQuery.data ?? [],
     role: roleQuery.data ?? null,
     loading: projectsQuery.isLoading || roleQuery.isLoading,
-    openProjectDialog: () => setProjectDialogOpen(true),
+    openProjectDialog: () => setProjectDialog((current) => ({ open: true, key: current.key + 1 })),
   };
 
   const displayName: unknown = user?.user_metadata?.display_name;
@@ -161,14 +162,16 @@ export default function WorkspaceLayout() {
         </main>
       </div>
 
-      {projectDialogOpen && workspaceId && (
+      {workspaceId && (
         <ProjectDialog
-          onClose={() => setProjectDialogOpen(false)}
+          key={projectDialog.key}
           onCreated={(projectId) => {
-            setProjectDialogOpen(false);
+            setProjectDialog((current) => ({ ...current, open: false }));
             void queryClient.invalidateQueries({ queryKey: ["projects", workspaceId] });
             navigate(`/projects/${projectId}/overview`);
           }}
+          onOpenChange={(open) => setProjectDialog((current) => ({ ...current, open }))}
+          open={projectDialog.open}
           workspaceId={workspaceId}
         />
       )}

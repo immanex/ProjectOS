@@ -1,24 +1,38 @@
+import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { UserMinus, UserPlus, Users } from "lucide-react";
+import { UserMinus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/auth-context";
+import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/confirm";
+import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { ErrorState, SkeletonList } from "@/components/ui/states";
+import { Tooltip } from "@/components/ui/tooltip";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useProject } from "@/projects/project-context";
 
 type Member = { id: string; display_name: string; role: string };
 
-export default function ProjectMembersDialog({ onClose }: { onClose: () => void }) {
+const roleNames: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+
+/** Who can open a private project. Only offered to the workspace's owners and admins. */
+export default function ProjectMembersDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const project = useProject();
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const listId = useId();
   const [selectedUserId, setSelectedUserId] = useState("");
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState("");
 
   const membersQuery = useQuery({
     queryKey: ["project-members", project.id],
+    enabled: open,
     queryFn: async () => {
       const client = getSupabaseClient();
       const [projectMembers, workspaceMembers] = await Promise.all([
@@ -63,7 +77,7 @@ export default function ProjectMembersDialog({ onClose }: { onClose: () => void 
     });
     setBusyUserId(null);
     if (error) {
-      setRequestError("We couldn't add that member. They may no longer belong to this workspace.");
+      setRequestError("We couldn't add them. They may no longer be in this workspace.");
       return;
     }
     setSelectedUserId("");
@@ -72,10 +86,20 @@ export default function ProjectMembersDialog({ onClose }: { onClose: () => void 
 
   async function removeMember(member: Member) {
     const removingSelf = member.id === user?.id;
-    const prompt = removingSelf
-      ? "Remove your access to this private project? You will leave this project immediately."
-      : `Remove ${member.display_name}'s access to this private project?`;
-    if (!window.confirm(prompt)) return;
+    const confirmed = await confirmAction(removingSelf
+      ? {
+        title: "Leave this project?",
+        description: `You'll lose access to ${project.name} straight away. Someone still in it can add you back.`,
+        confirmLabel: "Leave project",
+        tone: "danger",
+      }
+      : {
+        title: `Remove ${member.display_name}?`,
+        description: `They won't be able to open ${project.name} any more.`,
+        confirmLabel: "Remove",
+        tone: "danger",
+      });
+    if (!confirmed) return;
     setBusyUserId(member.id);
     setRequestError("");
     const { error } = await getSupabaseClient().rpc("remove_project_member", {
@@ -84,44 +108,85 @@ export default function ProjectMembersDialog({ onClose }: { onClose: () => void 
     });
     setBusyUserId(null);
     if (error) {
-      setRequestError("We couldn't remove that member. Check your access and try again.");
+      setRequestError("We couldn't remove them. Check your access and try again.");
       return;
     }
     if (removingSelf) {
       queryClient.removeQueries({ predicate: (query) => query.queryKey.includes(project.id) });
-      onClose();
+      onOpenChange(false);
       navigate("/");
       return;
     }
     await refreshMembershipData();
   }
 
+  const data = membersQuery.data;
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[#030711cc] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section aria-labelledby="project-members-title" aria-modal="true" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#35445c] bg-[#151f31] p-6 shadow-2xl" role="dialog">
-        <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-[#29264c] text-[#aba2ff]"><Users size={19} /></span><div><h2 className="text-xl font-extrabold text-white" id="project-members-title">Private project members</h2><p className="mt-0.5 text-xs text-[#8c9ab2]">Only these workspace members can open this project.</p></div></div>
-        {requestError && <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-sm text-[#ffd0d8]" role="alert">{requestError}</p>}
-        {membersQuery.isLoading && <p className="py-7 text-center text-sm text-[#8c9ab2]" role="status">Loading members…</p>}
-        {membersQuery.isError && <div className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] p-3 text-sm text-[#ffd0d8]" role="alert">Members couldn't load. <button className="ml-2 font-bold underline" onClick={() => void membersQuery.refetch()} type="button">Try again</button></div>}
-        {membersQuery.data && <>
-          <ul aria-label="Current project members" className="mt-5 divide-y divide-[#2b3850] rounded-lg border border-[#2b3850]">
-            {membersQuery.data.members.map((member) => (
-              <li className="flex items-center gap-3 px-3 py-3" key={member.id}>
-                <span className="grid size-8 place-items-center rounded-full bg-[#3f4784] text-xs font-bold text-white">{member.display_name.slice(0, 1).toUpperCase()}</span>
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-white">{member.display_name}{member.id === user?.id ? " (you)" : ""}</span><span className="text-[10px] capitalize text-[#8796ae]">{member.role}</span></span>
-                <button aria-label={`Remove ${member.display_name}`} className="rounded-md p-2 text-[#8796ae] hover:bg-[#442f46] hover:text-[#ffb3c0] disabled:opacity-50" disabled={busyUserId === member.id} onClick={() => void removeMember(member)} type="button"><UserMinus size={15} /></button>
-              </li>
-            ))}
-            {membersQuery.data.members.length === 0 && <li className="px-4 py-5 text-center text-xs text-[#8c9ab2]">No explicit project members are listed.</li>}
-          </ul>
-          <div className="mt-5 border-t border-[#2b3850] pt-5">
-            <label className="block text-xs font-semibold text-[#b7c5d8]">Add a workspace member<select className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc]" onChange={(event) => setSelectedUserId(event.target.value)} value={selectedUserId}><option value="">Select a member</option>{membersQuery.data.candidates.map((member) => <option key={member.id} value={member.id}>{member.display_name} · {member.role}</option>)}</select></label>
-            <button className="mt-3 inline-flex items-center gap-2 rounded-lg bg-[#7868f9] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={!selectedUserId || busyUserId !== null} onClick={() => void addMember()} type="button"><UserPlus size={14} />{busyUserId === selectedUserId ? "Adding…" : "Add member"}</button>
-            {membersQuery.data.candidates.length === 0 && <p className="mt-2 text-xs text-[#8190a9]">All other workspace members already have access.</p>}
-          </div>
-        </>}
-        <div className="mt-5 flex justify-end"><button className="rounded-lg border border-[#34435d] px-4 py-2.5 text-sm font-semibold text-[#cbd5ed]" onClick={onClose} type="button">Close</button></div>
-      </section>
-    </div>
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent
+        description={`${project.name} is private. Only the people listed here can open it.`}
+        footer={<DialogClose asChild><Button variant="outline">Done</Button></DialogClose>}
+        title="Project members"
+      >
+        {requestError && <Notice className="mb-4" tone="danger">{requestError}</Notice>}
+        {membersQuery.isLoading && <SkeletonList label="Loading members" rows={3} />}
+        {membersQuery.isError && <ErrorState onRetry={() => void membersQuery.refetch()} retrying={membersQuery.isFetching} title="Members didn't load" />}
+        {data && (
+          <>
+            <h3 className="sr-only" id={listId}>Members</h3>
+            {data.members.length > 0 ? (
+              <ul aria-labelledby={listId} className="-mx-2">
+                {data.members.map((member) => (
+                  <li className="flex items-center gap-3 rounded-lg px-2 py-2" key={member.id}>
+                    <Avatar name={member.display_name} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {member.display_name}
+                        {member.id === user?.id && <span className="font-normal text-muted-foreground"> (you)</span>}
+                      </span>
+                      <span className="block text-13 text-muted-foreground">{roleNames[member.role] ?? "Member"}</span>
+                    </span>
+                    <Tooltip content={member.id === user?.id ? "Leave" : "Remove"}>
+                      <Button
+                        aria-label={member.id === user?.id ? "Leave this project" : `Remove ${member.display_name}`}
+                        className="text-subtle-foreground hover:text-danger"
+                        disabled={busyUserId !== null}
+                        loading={busyUserId === member.id}
+                        onClick={() => void removeMember(member)}
+                        size="icon"
+                        variant="ghost"
+                      >
+                        {busyUserId !== member.id && <UserMinus aria-hidden="true" />}
+                      </Button>
+                    </Tooltip>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-lg border border-dashed px-4 py-5 text-center text-13 text-muted-foreground">No one is listed yet.</p>
+            )}
+
+            <div className="mt-5 border-t pt-5">
+              {data.candidates.length > 0 ? (
+                <Field label="Add someone from the workspace">
+                  {(control) => (
+                    <div className="flex gap-2">
+                      <Select {...control} containerClassName="min-w-0 flex-1" onChange={(event) => setSelectedUserId(event.target.value)} value={selectedUserId}>
+                        <option value="">Choose a person</option>
+                        {data.candidates.map((member) => <option key={member.id} value={member.id}>{member.display_name} · {roleNames[member.role] ?? "Member"}</option>)}
+                      </Select>
+                      <Button disabled={!selectedUserId || busyUserId !== null} loading={busyUserId !== null && busyUserId === selectedUserId} onClick={() => void addMember()}>Add</Button>
+                    </div>
+                  )}
+                </Field>
+              ) : (
+                <p className="text-13 text-muted-foreground">Everyone else in the workspace already has access.</p>
+              )}
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

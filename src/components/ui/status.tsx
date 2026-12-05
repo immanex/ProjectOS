@@ -17,7 +17,8 @@ export function Status({ tone, children, className, pulse = false }: { tone: Sta
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-13 text-muted-foreground", className)}>
       <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", dots[tone], pulse && "animate-skeleton")} />
-      {children}
+      {/* One box for the words, so "Synced <time>" reads as a sentence rather than two gapped pieces. */}
+      <span>{children}</span>
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { count, daysFromNow, eventTime, fileSize, nearbyDate, timeAgo } from "./format";
+import { count, dayHeading, daysFromNow, eventTime, fileSize, nearbyDate, timeAgo } from "./format";
 
 const now = new Date(2026, 2, 10, 14, 0); // Tuesday 10 March 2026, 14:00 local time
 const at = (day: number, hour = 9, minute = 0) => new Date(2026, 2, day, hour, minute).toISOString();
@@ -32,6 +32,15 @@ describe("deadlines", () => {
     expect(daysFromNow(value, now)).toBe(days);
     expect(nearbyDate(value, now, "en-GB")).toBe(expected);
   });
+});
+
+describe("dayHeading", () => {
+  it.each([
+    [at(10, 8), "Today"],
+    [at(9, 23), "Yesterday"],
+    [at(6), "Friday 6 March"],
+    [new Date(2025, 11, 30).toISOString(), "Tuesday, 30 December 2025"],
+  ])("%s is headed %s", (value, expected) => expect(dayHeading(value, now, "en-GB")).toBe(expected));
 });
 
 describe("eventTime", () => {

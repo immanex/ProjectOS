@@ -1,8 +1,16 @@
-import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, X } from "lucide-react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, MessageSquareQuote } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { Badge, Status } from "@/components/ui/status";
+import { cn } from "@/lib/cn";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { ProjectRecord } from "@/projects/project-context";
+import { useProjectParticipants } from "@/projects/project-data";
 
 export type ExtractedProposal = {
   kind: "task" | "decision";
@@ -14,13 +22,13 @@ export type ExtractedProposal = {
   source: { id: string; project_sequence: number; excerpt: string };
 };
 
-type Participant = { id: string; display_name: string };
 type ReviewDraft = ExtractedProposal & {
   assigneeId: string;
   state: "pending" | "created" | "rejected";
   error: string;
 };
 
+/** What the assistant found in the selected messages. Nothing is written until each one is approved. Open while mounted. */
 export default function AIExtractionReview({
   project,
   proposals,
@@ -38,33 +46,10 @@ export default function AIExtractionReview({
     error: "",
   })));
   const [busyId, setBusyId] = useState<number | null>(null);
-
-  const participantsQuery = useQuery({
-    queryKey: ["project-participants", project.id],
-    queryFn: async () => {
-      const client = getSupabaseClient();
-      const { data, error } = project.visibility === "private"
-        ? await client.from("project_members").select("user_id").eq("project_id", project.id)
-        : await client.from("workspace_members").select("user_id").eq("workspace_id", project.workspace_id);
-      if (error) throw error;
-      const userIds = (data as { user_id: string }[]).map((row) => row.user_id);
-      if (userIds.length === 0) return [] as Participant[];
-      const { data: profiles, error: profilesError } = await client.from("profiles").select("id, display_name").in("id", userIds).order("display_name");
-      if (profilesError) throw profilesError;
-      return profiles as Participant[];
-    },
-  });
-
-  useEffect(() => {
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  const participantsQuery = useProjectParticipants(project);
 
   function updateDraft(index: number, update: Partial<ReviewDraft>) {
-    setDrafts((current) => current.map((draft, itemIndex) => itemIndex === index ? { ...draft, ...update, error: "" } : draft));
+    setDrafts((current) => current.map((draft, itemIndex) => itemIndex === index ? { ...draft, error: "", ...update } : draft));
   }
 
   async function approve(draft: ReviewDraft, index: number) {
@@ -73,7 +58,7 @@ export default function AIExtractionReview({
       return;
     }
     if (draft.kind === "decision" && !draft.rationale.trim()) {
-      updateDraft(index, { error: "Enter the decision rationale before saving." });
+      updateDraft(index, { error: "Say why this was decided before saving it." });
       return;
     }
     setBusyId(index);
@@ -95,41 +80,108 @@ export default function AIExtractionReview({
         }).select("id").maybeSingle();
     setBusyId(null);
     if (result.error || !result.data) {
-      updateDraft(index, { error: "We couldn't save this proposal. Check project access and the selected assignee, then try again." });
+      updateDraft(index, { error: "We couldn't save this. Check your access to the project and who it's assigned to, then try again." });
       return;
     }
     setDrafts((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, state: "created", error: "" } : item));
     await queryClient.invalidateQueries({ predicate: (query) => [
-      "project-tasks", "project-counts", "project-recent-decisions", "my-tasks",
+      "project-tasks", "project-decisions", "workspace-tasks", "recent-decisions", "my-tasks",
     ].includes(String(query.queryKey[0])) });
   }
 
+  const people = participantsQuery.data ?? [];
+  const remaining = drafts.filter((draft) => draft.state === "pending").length;
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[#030711cc] p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section aria-labelledby="ai-review-title" aria-modal="true" className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#35445c] bg-[#151f31] p-5 shadow-2xl sm:p-6" role="dialog">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#9d92ff]">AI generated · review required</p><h2 className="mt-1 text-xl font-extrabold text-white" id="ai-review-title">Review proposed actions</h2><p className="mt-1 text-xs leading-5 text-[#8c9ab2]">Edit each proposal, then approve it to create a project record. Nothing has been saved yet.</p></div><button aria-label="Close review" className="rounded-lg p-2 text-[#9aa6bd] hover:bg-[#26344a] hover:text-white" onClick={onClose} type="button"><X size={17} /></button></div>
+    <Dialog onOpenChange={(open) => { if (!open) onClose(); }} open>
+      <DialogContent
+        description={drafts.length === 0
+          ? undefined
+          : "Suggested by the assistant from the messages you chose. Edit anything that's not quite right. Nothing is added until you approve it."}
+        footer={<DialogClose asChild><Button variant={remaining === 0 ? "primary" : "outline"}>{remaining === 0 ? "Done" : "Close"}</Button></DialogClose>}
+        size="lg"
+        title="Review what the assistant found"
+      >
+        {participantsQuery.isError && <Notice className="mb-4" tone="warning">People in the project couldn't load. Tasks can still be saved without anyone assigned.</Notice>}
+        {drafts.length === 0 && (
+          <p className="rounded-xl border border-dashed border-border-strong px-4 py-8 text-center text-sm text-muted-foreground" role="status">
+            No clear tasks or decisions were found in those messages.
+          </p>
+        )}
 
-        {participantsQuery.isError && <p className="mt-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-3 py-2 text-xs text-[#ffd0d8]" role="alert">Project members couldn't load. Tasks can still be saved without an assignee.</p>}
-        {drafts.length === 0 && <p className="mt-5 rounded-lg border border-dashed border-[#34435d] px-4 py-8 text-center text-sm text-[#9aa6bd]" role="status">No concrete tasks or decisions were found in those messages.</p>}
+        <div className="space-y-4">
+          {drafts.map((draft, index) => {
+            const locked = draft.state !== "pending";
+            return (
+              <article
+                aria-label={`${draft.kind === "task" ? "Suggested task" : "Suggested decision"} ${index + 1} of ${drafts.length}`}
+                className={cn("rounded-xl border bg-card p-4 shadow-xs sm:p-5", draft.state === "rejected" && "bg-muted/50 shadow-none")}
+                key={`${draft.kind}-${draft.source.id}-${index}`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <Badge tone={draft.kind === "task" ? "brand" : "info"}>{draft.kind === "task" ? "Task" : "Decision"}</Badge>
+                  {draft.state === "created" ? <Status tone="success">Created</Status>
+                    : draft.state === "rejected" ? <Status tone="neutral">Rejected</Status>
+                      : <Status tone="brand">Waiting for you</Status>}
+                </div>
 
-        <div className="mt-5 space-y-4">
-          {drafts.map((draft, index) => (
-            <article className="rounded-xl border border-[#2f3e58] bg-[#111a29] p-4 sm:p-5" key={`${draft.kind}-${draft.source.id}-${index}`}>
-              <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#29264c] px-2.5 py-1 text-[10px] font-bold capitalize text-[#c1b8ff]">{draft.kind}</span><span className={`text-[10px] font-semibold ${draft.state === "created" ? "text-[#8bd8c7]" : draft.state === "rejected" ? "text-[#8996ad]" : "text-[#aab5ca]"}`}>{draft.state === "created" ? "Created" : draft.state === "rejected" ? "Rejected" : "Needs review"}</span></div>
-              <label className="mt-4 block text-xs font-semibold text-[#b7c5d8]">Title<input className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-70" disabled={draft.state !== "pending"} maxLength={150} onChange={(event) => updateDraft(index, { title: event.target.value })} value={draft.title} /></label>
-              {draft.kind === "task" ? <>
-                <label className="mt-3 block text-xs font-semibold text-[#b7c5d8]">Task description<textarea className="mt-2 min-h-20 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-70" disabled={draft.state !== "pending"} maxLength={10000} onChange={(event) => updateDraft(index, { description: event.target.value })} value={draft.description} /></label>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-xs font-semibold text-[#b7c5d8]">Assignee<select className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-70" disabled={draft.state !== "pending" || participantsQuery.isLoading || participantsQuery.isError} onChange={(event) => updateDraft(index, { assigneeId: event.target.value })} value={participantsQuery.data?.some((person) => person.id === draft.assigneeId) ? draft.assigneeId : ""}><option value="">Unassigned</option>{(participantsQuery.data ?? []).map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}</select></label><label className="block text-xs font-semibold text-[#b7c5d8]">Deadline<input className="mt-2 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-70" disabled={draft.state !== "pending"} onChange={(event) => updateDraft(index, { deadline: event.target.value || null })} type="date" value={draft.deadline ?? ""} /></label></div>
-              </> : <label className="mt-3 block text-xs font-semibold text-[#b7c5d8]">Decision rationale<textarea className="mt-2 min-h-24 w-full rounded-lg border border-[#34435d] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc] disabled:opacity-70" disabled={draft.state !== "pending"} maxLength={10000} onChange={(event) => updateDraft(index, { rationale: event.target.value })} value={draft.rationale} /></label>}
-              <div className="mt-4 rounded-lg border-l-2 border-[#8274f1] bg-[#182338] px-3 py-2"><p className="text-[10px] font-bold text-[#bdb4ff]">Source message {draft.source.project_sequence}</p><p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs leading-5 text-[#aab7cd]">{draft.source.excerpt}</p></div>
-              {draft.error && <p className="mt-3 text-xs text-[#ffb9c6]" role="alert">{draft.error}</p>}
-              {draft.state === "pending" && <div className="mt-4 flex justify-end gap-2"><button className="rounded-lg border border-[#34435d] px-3 py-2 text-xs font-semibold text-[#aab5ca] hover:bg-[#202942] disabled:opacity-50" disabled={busyId !== null} onClick={() => updateDraft(index, { state: "rejected" })} type="button">Reject</button><button className="inline-flex items-center gap-1.5 rounded-lg bg-[#7868f9] px-3 py-2 text-xs font-bold text-white hover:bg-[#8c7bff] disabled:opacity-50" disabled={busyId !== null} onClick={() => void approve(draft, index)} type="button"><Check size={13} />{busyId === index ? "Saving…" : "Approve and create"}</button></div>}
-            </article>
-          ))}
+                {draft.state === "rejected" ? (
+                  <p className="mt-3 text-sm text-muted-foreground line-through decoration-border-strong">{draft.title}</p>
+                ) : (
+                  <div className="mt-4 grid gap-4">
+                    <Field label="Title">
+                      {(control) => <Input {...control} disabled={locked} maxLength={150} onChange={(event) => updateDraft(index, { title: event.target.value })} value={draft.title} />}
+                    </Field>
+                    {draft.kind === "task" ? (
+                      <>
+                        <Field label="Description">
+                          {(control) => <Textarea {...control} className="min-h-20" disabled={locked} maxLength={10000} onChange={(event) => updateDraft(index, { description: event.target.value })} value={draft.description} />}
+                        </Field>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Assignee">
+                            {(control) => (
+                              <Select
+                                {...control}
+                                disabled={locked || participantsQuery.isPending || participantsQuery.isError}
+                                onChange={(event) => updateDraft(index, { assigneeId: event.target.value })}
+                                value={people.some((person) => person.id === draft.assigneeId) ? draft.assigneeId : ""}
+                              >
+                                <option value="">No one yet</option>
+                                {people.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}
+                              </Select>
+                            )}
+                          </Field>
+                          <Field label="Deadline" optional>
+                            {(control) => <Input {...control} disabled={locked} onChange={(event) => updateDraft(index, { deadline: event.target.value || null })} type="date" value={draft.deadline ?? ""} />}
+                          </Field>
+                        </div>
+                      </>
+                    ) : (
+                      <Field label="Why">
+                        {(control) => <Textarea {...control} className="min-h-24" disabled={locked} maxLength={10000} onChange={(event) => updateDraft(index, { rationale: event.target.value })} value={draft.rationale} />}
+                      </Field>
+                    )}
+                  </div>
+                )}
+
+                <p className="mt-4 flex items-start gap-2 rounded-lg border-l-2 border-primary/40 bg-muted/60 px-3 py-2 text-13 text-muted-foreground">
+                  <MessageSquareQuote aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" />
+                  <span className="min-w-0 line-clamp-3 text-pretty whitespace-pre-wrap"><span className="font-medium text-foreground">From the chat:</span> {draft.source.excerpt}</span>
+                </p>
+                {draft.error && <p className="mt-3 text-13 font-medium text-danger" role="alert">{draft.error}</p>}
+                {draft.state === "pending" && (
+                  <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <Button disabled={busyId !== null} onClick={() => updateDraft(index, { state: "rejected" })} variant="outline">Reject</Button>
+                    <Button disabled={busyId !== null && busyId !== index} loading={busyId === index} onClick={() => void approve(draft, index)}>
+                      {busyId !== index && <Check aria-hidden="true" />}Approve and create
+                    </Button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
-
-        <div className="mt-5 flex justify-end border-t border-[#2b3850] pt-4"><button className="rounded-lg border border-[#34435d] px-4 py-2.5 text-sm font-semibold text-[#cbd5ed]" onClick={onClose} type="button">Close review</button></div>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

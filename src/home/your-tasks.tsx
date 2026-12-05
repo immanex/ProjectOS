@@ -1,17 +1,10 @@
 import { Link } from "react-router-dom";
 import { List, Section } from "@/components/ui/card";
 import { SkeletonList } from "@/components/ui/states";
-import { cn } from "@/lib/cn";
-import { daysFromNow, nearbyDate } from "@/lib/format";
 import { ProjectDot } from "@/projects/project-dot";
+import { Due } from "@/projects/task-parts";
 import type { ProjectSummary } from "@/workspaces/workspace-context";
 import type { WorkspaceTask } from "./home-data";
-
-function Due({ deadline }: { deadline: string }) {
-  const days = daysFromNow(deadline);
-  if (days < 0) return <span className="font-medium text-danger">Was due {nearbyDate(deadline)}</span>;
-  return <span className={cn(days === 0 && "font-medium text-foreground")}>Due {nearbyDate(deadline)}</span>;
-}
 
 type YourTasksProps = {
   tasks: WorkspaceTask[];

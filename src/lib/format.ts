@@ -51,6 +51,16 @@ export function fullDateTime(value: string, locale?: string) {
   return new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(new Date(value));
 }
 
+/** For dividing a conversation by day: "Today", "Yesterday", then "Monday 30 November". */
+export function dayHeading(value: string, now = new Date(), locale?: string) {
+  const days = daysFromNow(value, now);
+  if (days === 0) return "Today";
+  if (days === -1) return "Yesterday";
+  const date = new Date(value);
+  const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  return new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year }).format(date);
+}
+
 export function clockTime(value: string, locale?: string) {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }

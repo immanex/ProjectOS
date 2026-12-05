@@ -22,6 +22,7 @@ const ActivityPage = lazy(() => import("@/pages/activity-page"));
 const TeamPage = lazy(() => import("@/pages/team-page"));
 const SettingsPage = lazy(() => import("@/pages/settings-page"));
 const ProjectPage = lazy(() => import("@/projects/project-page"));
+const ProjectsPage = lazy(() => import("@/pages/projects-page"));
 const NotionOAuthCallbackPage = lazy(() => import("@/pages/notion-oauth-callback-page"));
 const GoogleCalendarCallbackPage = lazy(() => import("@/pages/google-calendar-callback-page"));
 const GoogleGmailCallbackPage = lazy(() => import("@/pages/google-gmail-callback-page"));
@@ -59,6 +60,7 @@ export default function App() {
                 <Route path="/activity" element={<ActivityPage />} />
                 <Route path="/team" element={<TeamPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/projects/:projectId" element={<Navigate to="overview" replace />} />
                 <Route path="/projects/:projectId/:tab" element={<ProjectPage />} />
               </Route>

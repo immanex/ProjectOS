@@ -16,6 +16,8 @@ export type ProjectSummary = {
   color: string | null;
   status: "active" | "archived";
   visibility: "workspace-visible" | "private";
+  /** Optional, so code that builds a summary by hand doesn't have to know it. */
+  deadline?: string | null;
 };
 
 export type WorkspaceScopeValue = {

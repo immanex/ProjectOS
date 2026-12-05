@@ -6,8 +6,12 @@ import { Button } from "./button";
 import { Page } from "./page-header";
 import { Spinner } from "./spinner";
 
+/** A state that stands in for a whole page gives the page its heading: pass "h1". */
+type TitleElement = "p" | "h1" | "h2" | "h3";
+
 type EmptyStateProps = {
   title: string;
+  titleAs?: TitleElement;
   children?: ReactNode;
   action?: ReactNode;
   icon?: ReactNode;
@@ -15,25 +19,25 @@ type EmptyStateProps = {
 };
 
 /** Says what will appear here and offers the next step. */
-export function EmptyState({ title, children, action, icon, className }: EmptyStateProps) {
+export function EmptyState({ title, titleAs: Title = "p", children, action, icon, className }: EmptyStateProps) {
   return (
     <div className={cn("flex flex-col items-center rounded-xl border border-dashed border-border-strong px-6 py-12 text-center", className)}>
       {icon && <div aria-hidden="true" className="mb-4 text-brand [&_svg]:size-6">{icon}</div>}
-      <p className="text-15 font-semibold tracking-[-0.01em]">{title}</p>
+      <Title className="text-15 font-semibold tracking-[-0.01em]">{title}</Title>
       {children && <div className="mt-1 max-w-[46ch] text-sm text-pretty text-muted-foreground">{children}</div>}
       {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
 
-type ErrorStateProps = { title?: string; children?: ReactNode; onRetry?: () => void; retrying?: boolean; className?: string };
+type ErrorStateProps = { title?: string; titleAs?: TitleElement; children?: ReactNode; onRetry?: () => void; retrying?: boolean; className?: string };
 
 /** For content that failed to load. For a failed action, show a Notice next to the control instead. */
-export function ErrorState({ title = "This did not load", children = "Check your connection, then try again.", onRetry, retrying = false, className }: ErrorStateProps) {
+export function ErrorState({ title = "This did not load", titleAs: Title = "p", children = "Check your connection, then try again.", onRetry, retrying = false, className }: ErrorStateProps) {
   return (
     <div className={cn("flex flex-col items-center rounded-xl border border-danger-line bg-danger-soft/50 px-6 py-10 text-center", className)} role="alert">
       <CloudOff aria-hidden="true" className="mb-3 size-6 text-danger" />
-      <p className="text-15 font-semibold">{title}</p>
+      <Title className="text-15 font-semibold">{title}</Title>
       <p className="mt-1 max-w-[46ch] text-sm text-pretty text-muted-foreground">{children}</p>
       {onRetry && <Button className="mt-5" loading={retrying} onClick={onRetry} variant="outline">{!retrying && <RotateCw aria-hidden="true" />}Try again</Button>}
     </div>

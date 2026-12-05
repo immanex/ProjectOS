@@ -1,21 +1,20 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Download, FileImage, FileText, LoaderCircle, RotateCw, Trash2, Upload } from "lucide-react";
+import { Download, FileImage, FileText, FolderOpen, MoreHorizontal, Trash2, Upload } from "lucide-react";
 import { useAuth } from "@/auth/auth-context";
+import { Button } from "@/components/ui/button";
+import { List } from "@/components/ui/card";
+import { confirmAction } from "@/components/ui/confirm";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Notice } from "@/components/ui/notice";
+import { EmptyState, ErrorState, LoadingLine, SkeletonList } from "@/components/ui/states";
+import { TimeAgo } from "@/components/ui/time-ago";
+import { cn } from "@/lib/cn";
+import { count, fileSize } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useProject } from "@/projects/project-context";
+import { useNames, useProjectFiles, type ProjectFile } from "@/projects/project-data";
 import { useWorkspace } from "@/workspaces/workspace-context";
-
-type ProjectFile = {
-  id: string;
-  project_id: string;
-  uploader_id: string;
-  original_name: string;
-  storage_path: string;
-  size_bytes: number;
-  verified_mime_type: string;
-  created_at: string;
-};
 
 type CleanupOperation = {
   id: string;
@@ -30,10 +29,13 @@ type CleanupOperation = {
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_FILES = ".pdf,.txt,.text,.md,.markdown,.png,.jpg,.jpeg,application/pdf,text/plain,text/markdown,image/png,image/jpeg";
 
-function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function kindOf(mime: string) {
+  if (mime === "application/pdf") return "PDF";
+  if (mime === "text/markdown") return "Markdown";
+  if (mime.startsWith("text/")) return "Text";
+  if (mime === "image/png") return "PNG image";
+  if (mime === "image/jpeg") return "JPEG image";
+  return "File";
 }
 
 export default function ProjectFilesTab() {
@@ -42,24 +44,18 @@ export default function ProjectFilesTab() {
   const { role } = useWorkspace();
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [downloadUrls, setDownloadUrls] = useState<Record<string, string>>({});
   const [busyFile, setBusyFile] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [errorText, setErrorText] = useState("");
   const [noticeText, setNoticeText] = useState("");
   const canManageFiles = role === "owner" || role === "admin";
+  // The upload service only accepts files for active projects.
+  const canUpload = project.status === "active";
 
-  const filesQuery = useQuery({
-    queryKey: ["project-files", project.id],
-    queryFn: async () => {
-      const { data, error } = await getSupabaseClient().from("files")
-        .select("id, project_id, uploader_id, original_name, storage_path, size_bytes, verified_mime_type, created_at")
-        .eq("project_id", project.id)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as ProjectFile[];
-    },
-  });
+  const filesQuery = useProjectFiles(project.id);
+  const files = filesQuery.data ?? [];
+  const names = useNames(files.map((file) => file.uploader_id));
   const cleanupsQuery = useQuery({
     queryKey: ["project-file-cleanups", project.id],
     queryFn: async () => {
@@ -77,7 +73,6 @@ export default function ProjectFilesTab() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["project-files", project.id] }),
       queryClient.invalidateQueries({ queryKey: ["project-file-cleanups", project.id] }),
-      queryClient.invalidateQueries({ queryKey: ["project-counts", project.id] }),
     ]);
   };
 
@@ -90,18 +85,20 @@ export default function ProjectFilesTab() {
       const { data, error } = await getSupabaseClient().functions.invoke("file-upload", { body: form });
       if (error || data?.error) throw new Error("UPLOAD_FAILED");
     },
-    onSuccess: async () => {
+    onMutate: (file) => setUploading(file.name),
+    onSuccess: async (_, file) => {
       setErrorText("");
-      setNoticeText("File uploaded.");
+      setNoticeText(`${file.name} was uploaded.`);
       await refreshFileQueries();
     },
     onError: async (error) => {
       setNoticeText("");
       setErrorText(error instanceof Error && error.message === "FILE_SIZE"
-        ? "Choose a file no larger than 10 MiB."
-        : "The file could not be uploaded. Check that it is a supported PDF, text, Markdown, PNG, or JPEG file.");
+        ? "Choose a file no larger than 10 MB."
+        : "The file couldn't be uploaded. Check that it's a PDF, text, Markdown, PNG or JPEG file, then try again.");
       await refreshFileQueries();
     },
+    onSettled: () => setUploading(null),
   });
 
   const deleteMutation = useMutation({
@@ -113,13 +110,13 @@ export default function ProjectFilesTab() {
     onSuccess: async (cleanupPending) => {
       setErrorText("");
       setNoticeText(cleanupPending
-        ? "The file is hidden. Storage cleanup is queued and can be retried below."
-        : "File deleted.");
+        ? "The file is gone from the project. Its stored copy is still waiting to be removed; you can try that again below."
+        : "The file was deleted.");
       await refreshFileQueries();
     },
     onError: () => {
       setNoticeText("");
-      setErrorText("The file could not be deleted. It may have already been removed or your access may have changed.");
+      setErrorText("The file couldn't be deleted. It may already be gone, or your access may have changed.");
     },
   });
 
@@ -131,109 +128,176 @@ export default function ProjectFilesTab() {
     },
     onSuccess: async (cleanupPending) => {
       setErrorText("");
-      setNoticeText(cleanupPending ? "Storage cleanup is still pending." : "Storage cleanup completed.");
+      setNoticeText(cleanupPending ? "The stored copy is still waiting to be removed." : "The stored copy was removed.");
       await refreshFileQueries();
     },
-    onError: () => setErrorText("Storage cleanup could not be retried. You can try again later."),
+    onError: () => setErrorText("That couldn't be tried again just now. Try again later."),
   });
 
-  async function prepareDownload(file: ProjectFile) {
+  /** Signed links last ten minutes and name the file, so the browser saves it rather than leaving the page. */
+  async function download(file: ProjectFile) {
     setBusyFile(file.id);
     setErrorText("");
     try {
       const { data, error } = await getSupabaseClient().storage.from("project-files")
         .createSignedUrl(file.storage_path, 600, { download: file.original_name });
       if (error || !data?.signedUrl) throw error ?? new Error("SIGNED_URL_MISSING");
-      setDownloadUrls((current) => ({ ...current, [file.id]: data.signedUrl }));
+      const link = document.createElement("a");
+      link.href = data.signedUrl;
+      link.rel = "noreferrer";
+      document.body.append(link);
+      link.click();
+      link.remove();
     } catch {
-      setErrorText("We couldn't prepare that file. You may no longer have access to it.");
+      setErrorText("We couldn't get that file. You may no longer have access to it.");
     } finally {
       setBusyFile(null);
     }
   }
 
-  function requestDelete(file: ProjectFile) {
-    if (!window.confirm(`Delete “${file.original_name}” from this project?`)) return;
+  async function requestDelete(file: ProjectFile) {
+    const confirmed = await confirmAction({
+      title: `Delete ${file.original_name}?`,
+      description: "It will be removed from this project for everyone.",
+      confirmLabel: "Delete file",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     setNoticeText("");
     deleteMutation.mutate(file.id);
   }
 
+  const upload = (file: File | undefined) => { if (file && !uploadMutation.isPending) uploadMutation.mutate(file); };
+  const dragHandlers = canUpload ? {
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      setDragging(true);
+    },
+    onDragLeave: (event: DragEvent) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+    },
+    onDrop: (event: DragEvent) => {
+      event.preventDefault();
+      setDragging(false);
+      upload(event.dataTransfer.files[0]);
+    },
+  } : {};
+  const uploadButton = (
+    <Button loading={uploadMutation.isPending} onClick={() => inputRef.current?.click()}>
+      {!uploadMutation.isPending && <Upload aria-hidden="true" />}Upload a file
+    </Button>
+  );
+  const pendingCleanups = cleanupsQuery.data ?? [];
+
   return (
-    <section className="overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4">
-        <div>
-          <h2 className="text-sm font-bold text-[#eff4ff]">Project files</h2>
-          <p className="mt-1 text-xs text-[#8190a9]">Private files that your current project access allows you to read.</p>
+    <div className={cn("relative rounded-2xl transition-colors", dragging && "bg-accent/40 outline-2 outline-offset-8 outline-primary outline-dashed")} {...dragHandlers}>
+      {/* Opened by the Upload button, which is what people and screen readers use, so the input itself stays out of the way. */}
+      <input
+        accept={ACCEPTED_FILES}
+        className="hidden"
+        disabled={uploadMutation.isPending || !canUpload}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          upload(file);
+        }}
+        ref={inputRef}
+        tabIndex={-1}
+        type="file"
+      />
+
+      {(filesQuery.isPending || files.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="text-13 text-muted-foreground">
+            {canUpload ? "PDF, text, Markdown, PNG or JPEG, up to 10 MB. You can also drop a file here." : "Files in an archived project can be read and downloaded."}
+          </p>
+          {canUpload && uploadButton}
         </div>
-        <div className="flex items-center gap-2">
-          <input
-            accept={ACCEPTED_FILES}
-            className="sr-only"
-            disabled={uploadMutation.isPending}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (file) uploadMutation.mutate(file);
-            }}
-            ref={inputRef}
-            type="file"
-          />
-          <button
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#51488b] bg-[#2c2851] px-3 py-2 text-xs font-semibold text-[#dedaff] hover:bg-[#393365] disabled:opacity-60"
-            disabled={uploadMutation.isPending}
-            onClick={() => inputRef.current?.click()}
-            type="button"
-          >
-            {uploadMutation.isPending ? <LoaderCircle className="animate-spin" size={13} /> : <Upload size={13} />}
-            {uploadMutation.isPending ? "Uploading…" : "Upload file"}
-          </button>
-        </div>
-      </header>
-      <div className="space-y-3 px-5 pt-4">
-        <p className="text-[11px] text-[#8190a9]">PDF, plain text, Markdown, PNG, or JPEG. Maximum size: 10 MiB.</p>
-        {errorText && <p className="rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">{errorText}</p>}
-        {noticeText && <p className="rounded-lg border border-[#3e604e] bg-[#1c352d] px-4 py-3 text-sm text-[#bcebd2]" role="status">{noticeText}</p>}
-      </div>
-      <div className="p-5">
-        {cleanupsQuery.data && cleanupsQuery.data.length > 0 && (
-          <div className="mb-5 rounded-lg border border-[#69552f] bg-[#30291d] p-4">
-            <div className="flex items-start gap-2 text-sm font-semibold text-[#ffe2a8]"><AlertTriangle size={16} /> Storage cleanup pending</div>
-            <p className="mt-1 text-xs text-[#c9b98f]">Deleted files are already hidden. Retry cleanup to remove their stored copies.</p>
-            <ul className="mt-3 space-y-2">
-              {cleanupsQuery.data.map((operation) => (
-                <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[#241f17] px-3 py-2" key={operation.id}>
-                  <span className="text-xs text-[#ddd1b4]">Cleanup attempt {operation.attempt_count + 1}</span>
-                  <button
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#69552f] px-2.5 py-1.5 text-xs font-semibold text-[#ffe2a8] hover:bg-[#39311f] disabled:opacity-60"
-                    disabled={retryCleanupMutation.isPending}
-                    onClick={() => retryCleanupMutation.mutate(operation.id)}
-                    type="button"
-                  ><RotateCw size={12} /> Retry</button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {cleanupsQuery.isError && <p className="mb-4 text-xs text-[#e9b9c4]" role="status">Pending storage cleanup status is unavailable.</p>}
-        {filesQuery.isLoading && <p className="py-12 text-center text-sm text-[#8c9ab2]" role="status">Loading files…</p>}
-        {filesQuery.isError && <div className="rounded-lg border border-[#743749] bg-[#3d1f2c] p-4 text-sm text-[#ffd0d8]" role="alert">Files couldn't load. <button className="ml-2 font-bold underline" onClick={() => void filesQuery.refetch()} type="button">Retry</button></div>}
-        {!filesQuery.isLoading && !filesQuery.isError && filesQuery.data?.length === 0 && <div className="rounded-lg border border-dashed border-[#34435d] px-5 py-12 text-center"><FileText className="mx-auto text-[#8e80e9]" size={23} /><p className="mt-3 text-sm font-semibold text-white">No files in this project</p><p className="mt-1 text-xs text-[#8c9ab2]">Upload a document or image to share it with this project.</p></div>}
-        {filesQuery.data && filesQuery.data.length > 0 && (
-          <div className="divide-y divide-[#263246]">
-            {filesQuery.data.map((file) => {
+      )}
+
+      {uploading && <LoadingLine className="mt-5">Uploading {uploading}</LoadingLine>}
+      {errorText && <Notice className="mt-5" onDismiss={() => setErrorText("")} tone="danger">{errorText}</Notice>}
+      {noticeText && <Notice className="mt-5" onDismiss={() => setNoticeText("")} tone="success">{noticeText}</Notice>}
+
+      {pendingCleanups.length > 0 && (
+        <Notice className="mt-5" title={`${count(pendingCleanups.length, "deleted file is", "deleted files are")} still stored`} tone="warning">
+          <p>They're already gone from the project. Removing the stored copies didn't finish, so it can be tried again.</p>
+          <ul className="mt-2 space-y-1.5">
+            {pendingCleanups.map((operation) => (
+              <li className="flex flex-wrap items-center justify-between gap-2" key={operation.id}>
+                <span>Deleted <TimeAgo value={operation.created_at} />, tried {count(operation.attempt_count, "time")}</span>
+                <Button
+                  loading={retryCleanupMutation.isPending && retryCleanupMutation.variables === operation.id}
+                  disabled={retryCleanupMutation.isPending}
+                  onClick={() => retryCleanupMutation.mutate(operation.id)}
+                  size="sm"
+                  variant="outline"
+                >
+                  Try again
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      {cleanupsQuery.isError && <p className="mt-5 text-13 text-muted-foreground">Whether any deleted files are still stored couldn't be checked.</p>}
+
+      <div className="mt-5">
+        {filesQuery.isPending ? (
+          <SkeletonList label="Loading files" rows={3} />
+        ) : filesQuery.isError ? (
+          <ErrorState onRetry={() => void filesQuery.refetch()} retrying={filesQuery.isFetching} title="Files didn't load" />
+        ) : files.length === 0 ? (
+          <EmptyState action={canUpload ? uploadButton : undefined} icon={<FolderOpen />} title="No files yet">
+            {canUpload
+              ? "Share plans, quotes and photos with everyone in the project. Drop a file here, or choose one. PDF, text, Markdown, PNG or JPEG, up to 10 MB."
+              : "Nothing was shared here before the project was archived."}
+          </EmptyState>
+        ) : (
+          <List>
+            {files.map((file) => {
               const canDelete = file.uploader_id === user?.id || canManageFiles;
+              const Icon = file.verified_mime_type.startsWith("image/") ? FileImage : FileText;
+              const uploader = file.uploader_id === user?.id ? "You" : names.data?.get(file.uploader_id);
               return (
-                <article className="flex flex-wrap items-center gap-3 py-4 first:pt-0 last:pb-0" key={file.id}>
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#29264c] text-[#aba2ff]">{file.verified_mime_type.startsWith("image/") ? <FileImage size={18} /> : <FileText size={18} />}</span>
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-white">{file.original_name}</p><p className="mt-1 text-[10px] text-[#8190a9]">{formatSize(file.size_bytes)} · {file.verified_mime_type} · {new Date(file.created_at).toLocaleDateString()}</p></div>
-                  {downloadUrls[file.id] ? <a className="inline-flex items-center gap-1.5 rounded-lg border border-[#34435d] px-3 py-2 text-xs font-semibold text-[#cbd5ed] hover:bg-[#202942]" href={downloadUrls[file.id]} rel="noreferrer" target="_blank"><Download size={13} /> Download</a> : <button className="inline-flex items-center gap-1.5 rounded-lg border border-[#34435d] px-3 py-2 text-xs font-semibold text-[#cbd5ed] hover:bg-[#202942] disabled:opacity-60" disabled={busyFile === file.id} onClick={() => void prepareDownload(file)} type="button">{busyFile === file.id ? <LoaderCircle className="animate-spin" size={13} /> : <Download size={13} />} Prepare download</button>}
-                  {canDelete && <button aria-label={`Delete ${file.original_name}`} className="inline-flex items-center gap-1.5 rounded-lg border border-[#553443] px-3 py-2 text-xs font-semibold text-[#e9b9c4] hover:bg-[#35232d] disabled:opacity-60" disabled={deleteMutation.isPending} onClick={() => requestDelete(file)} type="button"><Trash2 size={13} /> Delete</button>}
-                </article>
+                <li className="flex items-center gap-3 px-3 py-3 sm:px-4" key={file.id}>
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-brand"><Icon aria-hidden="true" className="size-4.5" /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium" title={file.original_name}>{file.original_name}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-13 text-muted-foreground">
+                      <span>{kindOf(file.verified_mime_type)}, {fileSize(file.size_bytes)}</span>
+                      <span aria-hidden="true">·</span>
+                      {uploader && <><span>{uploader}</span><span aria-hidden="true">·</span></>}
+                      <TimeAgo value={file.created_at} />
+                    </p>
+                  </div>
+                  <Button
+                    aria-label={`Download ${file.original_name}`}
+                    className="shrink-0 max-sm:size-9 max-sm:px-0"
+                    loading={busyFile === file.id}
+                    onClick={() => void download(file)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {busyFile !== file.id && <Download aria-hidden="true" />}<span className="max-sm:sr-only">Download</span>
+                  </Button>
+                  {canDelete && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button aria-label={`More actions for ${file.original_name}`} className="shrink-0 text-subtle-foreground" disabled={deleteMutation.isPending} size="icon" variant="ghost"><MoreHorizontal aria-hidden="true" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent>
+                        <DropdownMenuItem onSelect={() => void requestDelete(file)} tone="danger"><Trash2 aria-hidden="true" />Delete file</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </li>
               );
             })}
-          </div>
+          </List>
         )}
       </div>
-    </section>
+    </div>
   );
 }
