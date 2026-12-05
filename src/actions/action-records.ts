@@ -68,7 +68,8 @@ export function describeFailure(app: ActionApp, code: string | null): string | n
   }
 }
 
-type CalendarRow = {
+/** A row of external_action_requests, as far as these records read it. */
+export type CalendarRow = {
   id: string; input: { summary?: string; start_iso?: string } | null; status: string; result: { event_url?: string | null } | null;
   safe_error_code: string | null; created_at: string; expires_at?: string | null; project_id?: string | null; requested_by?: string | null; operation?: string;
 };
@@ -90,7 +91,8 @@ export function fromCalendarRow(row: CalendarRow): ActionRecord {
   };
 }
 
-type NotionRow = {
+/** A row of integration_action_requests, as far as these records read it. */
+export type NotionRow = {
   id: string; input: { title?: string } | null; status: string; safe_error_code: string | null; created_at: string;
   provider_page_url: string | null; expires_at?: string | null; project_id?: string | null; requested_by?: string | null; operation?: string;
 };
