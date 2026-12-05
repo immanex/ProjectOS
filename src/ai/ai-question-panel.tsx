@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { History, SquarePen } from "lucide-react";
 import { z } from "zod";
-import { describeFailure, fromCalendarRow, fromNotionRow } from "@/actions/action-records";
+import { describeFailure, fromCalendarRow, fromNotionRow, type ActionApp } from "@/actions/action-records";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 import { Notice } from "@/components/ui/notice";
@@ -124,7 +124,7 @@ type ChatTurnViewProps = {
 function ChatTurnView({ turn, pending = false, actions, working }: ChatTurnViewProps) {
   return (
     <div className="space-y-5">
-      <UserMessage>{turn.question}</UserMessage>
+      {turn.question && <UserMessage>{turn.question}</UserMessage>}
       {pending && !turn.answer ? <AssistantWorking>{working}</AssistantWorking> : (
         <AssistantTurn working={pending}>
           {turn.answer
@@ -151,7 +151,10 @@ type AIQuestionPanelProps = {
   scopePicker?: ReactNode;
   /** Asked as soon as the panel opens, for questions started somewhere else. */
   initialQuestion?: string;
-  onInitialQuestionAsked?: () => void;
+  /** An action prepared earlier, opened for approval or a check on its result. */
+  initialAction?: { app: ActionApp; id: string };
+  /** Runs once the question has been asked or the action opened, so neither happens twice. */
+  onHandover?: () => void;
 };
 
 export function AIQuestionPanel({
@@ -163,7 +166,8 @@ export function AIQuestionPanel({
   layout = "embedded",
   scopePicker,
   initialQuestion,
-  onInitialQuestionAsked,
+  initialAction,
+  onHandover,
 }: AIQuestionPanelProps) {
   const { workspaceId } = useWorkspace();
   const queryClient = useQueryClient();
@@ -586,7 +590,8 @@ export function AIQuestionPanel({
     },
   });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  // What is being opened, in words, while it loads.
+  const [opening, setOpening] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [running, setRunning] = useState<{ app: "calendar" | "notion"; work: PlanWork } | null>(null);
   // What was prepared in each earlier turn, kept so the conversation still shows what came of it.
@@ -613,22 +618,25 @@ export function AIQuestionPanel({
     }
     // Anything still opening would land on top of the new question.
     restoreGeneration.current++;
-    setOpeningId(null);
+    setOpening(null);
     resumeFollowing();
     void askQuestion(text).then(() => queryClient.invalidateQueries({ queryKey: conversationHistoryKey(scopedWorkspaceId, projectId) }));
   }
 
-  // A question started elsewhere, such as on Home, is asked once, with this render's state, even when development renders twice.
-  const latest = useRef({ ask, onInitialQuestionAsked });
-  useEffect(() => { latest.current = { ask, onInitialQuestionAsked }; });
+  // Something started elsewhere, such as on Home, is taken up once, with this render's state, even when development renders twice.
+  const latest = useRef({ ask, resumeAction, initialQuestion, initialAction, onHandover });
+  useEffect(() => { latest.current = { ask, resumeAction, initialQuestion, initialAction, onHandover }; });
+  const handover = initialAction ? `${initialAction.app}:${initialAction.id}` : initialQuestion ?? "";
   useEffect(() => {
-    if (!initialQuestion) return;
+    if (!handover) return;
     const timer = window.setTimeout(() => {
-      latest.current.ask(initialQuestion);
-      latest.current.onInitialQuestionAsked?.();
+      const { initialAction: action, initialQuestion: text } = latest.current;
+      if (action) void latest.current.resumeAction(action);
+      else if (text) latest.current.ask(text);
+      latest.current.onHandover?.();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [initialQuestion]);
+  }, [handover]);
 
   function clearConversation() {
     restoreGeneration.current++;
@@ -640,7 +648,7 @@ export function AIQuestionPanel({
     setCalendarChoices([]);
     setNotionPlan(null);
     setNotionMappings([]);
-    setOpeningId(null);
+    setOpening(null);
     setSettled(new Map());
   }
 
@@ -654,12 +662,12 @@ export function AIQuestionPanel({
     setHistoryOpen(false);
     if (busy || actionBusy || id === conversationId) return;
     const generation = ++restoreGeneration.current;
-    setOpeningId(id);
+    setOpening("Opening the conversation");
     const { data, error } = await getSupabaseClient().from("assistant_turns")
       .select("question, answer, sources").eq("conversation_id", id)
       .order("created_at", { ascending: false }).limit(30);
     if (restoreGeneration.current !== generation) return;
-    setOpeningId(null);
+    setOpening(null);
     if (error) {
       setErrorText("That conversation didn't open. Try again.");
       return;
@@ -672,6 +680,79 @@ export function AIQuestionPanel({
       answer: turn.answer,
       sources: sourcesSchema.safeParse(turn.sources).data ?? [],
     })));
+  }
+
+  /**
+   * Brings back an action prepared earlier, so it can still be approved before it expires, or its result checked.
+   * The approval and the check are the same ones a new plan uses.
+   */
+  async function resumeAction(action: { app: ActionApp; id: string }) {
+    if (busy || actionBusy) return;
+    clearConversation();
+    const generation = restoreGeneration.current;
+    setOpening("Opening the action");
+    const client = getSupabaseClient();
+    const said = (state: string, what: "event" | "task", app: string) => ({
+      pending_confirmation: `This ${what} is waiting for your approval. Nothing has been created yet.`,
+      succeeded: `This ${what} is in ${app}.`,
+      failed: `${app} didn't create this ${what}.`,
+    })[state] ?? `${app} hasn't confirmed this ${what} yet. Check the result before you try again.`;
+    try {
+      if (action.app === "google-calendar") {
+        const { data, error } = await client.from("external_action_requests")
+          .select("id, input, status, result, resource_id").eq("id", action.id).maybeSingle();
+        if (error || !data) throw new Error("ACTION_UNAVAILABLE");
+        const input = data.input as Partial<CalendarPlan["input"]>;
+        if (!input.start_iso || !input.end_iso) throw new Error("ACTION_UNAVAILABLE");
+        const { data: resource } = await client.from("integration_resources").select("display_name").eq("id", data.resource_id).maybeSingle();
+        if (restoreGeneration.current !== generation) return;
+        const result = data.result as { event_url?: string | null; meet_url?: string | null } | null;
+        const status = (data.status === "confirmed" ? "executing" : data.status) as CalendarPlan["status"];
+        setCalendarPlan({
+          actionId: data.id,
+          calendarName: resource?.display_name ?? "Google Calendar",
+          input: {
+            summary: input.summary ?? "Calendar event", description: input.description ?? null, location: input.location ?? null,
+            start_iso: input.start_iso, end_iso: input.end_iso, attendees: input.attendees ?? [],
+            reminders_minutes: input.reminders_minutes ?? [], create_meet: input.create_meet === true,
+          },
+          busy: [],
+          rationale: null,
+          status,
+          eventUrl: result?.event_url ?? null,
+          meetUrl: result?.meet_url ?? null,
+        });
+        setActiveTurn({ question: "", answer: said(status, "event", "Google Calendar"), sources: [] });
+      } else {
+        const { data, error } = await client.from("integration_action_requests")
+          .select("id, input, status, project_integration_id, provider_page_url").eq("id", action.id).maybeSingle();
+        if (error || !data) throw new Error("ACTION_UNAVAILABLE");
+        let mappingName = "Notion task database";
+        const { data: mapping } = await client.from("project_integrations")
+          .select("connection_id, external_source_id").eq("id", data.project_integration_id).maybeSingle();
+        if (mapping) {
+          const { data: resource } = await client.from("integration_resources").select("display_name")
+            .eq("connection_id", mapping.connection_id).eq("provider_resource_id", mapping.external_source_id)
+            .eq("resource_kind", "notion_data_source").limit(1).maybeSingle();
+          mappingName = resource?.display_name ?? mappingName;
+        }
+        if (restoreGeneration.current !== generation) return;
+        const input = data.input as Partial<NotionTaskPlan["input"]>;
+        const status = (data.status === "confirmed" ? "executing" : data.status) as NotionTaskPlan["status"];
+        setNotionPlan({
+          actionId: data.id,
+          mappingName,
+          input: { title: input.title ?? "Notion task", description: input.description ?? "", status: input.status ?? "todo", priority: input.priority ?? "medium", deadline: input.deadline },
+          status,
+          url: data.provider_page_url,
+        });
+        setActiveTurn({ question: "", answer: said(status, "task", "Notion"), sources: [] });
+      }
+    } catch {
+      if (restoreGeneration.current === generation) setErrorText("That action couldn't be opened. It may belong to a project you can no longer see.");
+    } finally {
+      if (restoreGeneration.current === generation) setOpening(null);
+    }
   }
 
   async function deleteConversation(conversation: ConversationSummary) {
@@ -780,7 +861,7 @@ export function AIQuestionPanel({
       onRetry={() => void conversations.refetch()}
       status={conversations.status}
     >
-      <RecentActions actions={recentActions} />
+      <RecentActions actions={recentActions} onCheck={busy || actionBusy ? undefined : (action) => { setHistoryOpen(false); void resumeAction(action); }} />
     </ConversationSidebar>
   );
 
@@ -803,8 +884,8 @@ export function AIQuestionPanel({
 
   const body = (
     <div className={cn("mx-auto flex w-full max-w-3xl flex-1 flex-col", page && "px-4 sm:px-6")}>
-      {openingId
-        ? <LoadingLine className="my-auto justify-center py-16">Opening the conversation</LoadingLine>
+      {opening
+        ? <LoadingLine className="my-auto justify-center py-16">{opening}</LoadingLine>
         : empty
           ? (
             <ConversationWelcome

@@ -1,13 +1,23 @@
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import type { ActionApp } from "@/actions/action-records";
 import { AIQuestionPanel } from "@/ai/ai-question-panel";
 import { ScopePicker } from "@/ai/scope-picker";
 import { PageSkeleton } from "@/components/ui/states";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
-/** Home hands its question over in the navigation state, so it never lands in the address bar or history. */
+/* Home hands a question, or an action to approve or check, over in the navigation state, so neither lands in the
+   address bar or survives a reload. */
 function questionFrom(state: unknown) {
   if (typeof state !== "object" || state === null || !("question" in state)) return undefined;
   return typeof state.question === "string" && state.question.trim() ? state.question : undefined;
+}
+
+function actionFrom(state: unknown): { app: ActionApp; id: string } | undefined {
+  if (typeof state !== "object" || state === null || !("action" in state)) return undefined;
+  const { action } = state;
+  if (typeof action !== "object" || action === null || !("app" in action) || !("id" in action)) return undefined;
+  if ((action.app !== "google-calendar" && action.app !== "notion") || typeof action.id !== "string") return undefined;
+  return { app: action.app, id: action.id };
 }
 
 export default function AssistantPage() {
@@ -36,10 +46,11 @@ export default function AssistantPage() {
           ? "Ask about this project's messages, tasks and decisions, and anything connected that's shared with it. You can also ask for a task or a meeting. Nothing is created until you approve it."
           : "Ask about anything in the projects you're part of and the apps you've connected. Every answer shows where it came from, and nothing changes in your apps until you approve it."}
         disabledReason={disabledReason}
+        initialAction={actionFrom(location.state)}
         initialQuestion={questionFrom(location.state)}
         key={`${workspace.id}:${project?.id ?? "everything"}`}
         layout="page"
-        onInitialQuestionAsked={() => navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })}
+        onHandover={() => navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null })}
         scope={project ? { project_id: project.id } : { workspace_id: workspace.id }}
         scopePicker={(
           <ScopePicker
