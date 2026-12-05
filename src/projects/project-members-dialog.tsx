@@ -14,10 +14,9 @@ import { ErrorState, SkeletonList } from "@/components/ui/states";
 import { Tooltip } from "@/components/ui/tooltip";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useProject } from "@/projects/project-context";
+import { roleNames } from "@/team/team-data";
 
 type Member = { id: string; display_name: string; role: string };
-
-const roleNames: Record<string, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 
 /** Who can open a private project. Only offered to the workspace's owners and admins. */
 export default function ProjectMembersDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {

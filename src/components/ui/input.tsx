@@ -41,6 +41,22 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type">;
 
+/** On or off for a setting that takes effect when saved or straight away. A checkbox underneath, announced as a switch. */
+export const Switch = forwardRef<HTMLInputElement, CheckboxProps>(function Switch({ className, ...props }, ref) {
+  return (
+    <span className={cn("relative inline-flex h-5 w-9 shrink-0", className)}>
+      <input
+        className="peer absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-border-strong transition-colors outline-none checked:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50"
+        ref={ref}
+        role="switch"
+        type="checkbox"
+        {...props}
+      />
+      <span aria-hidden="true" className="pointer-events-none absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow-sm transition-transform duration-150 peer-checked:translate-x-4" />
+    </span>
+  );
+});
+
 export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Checkbox({ className, ...props }, ref) {
   return (
     <span className={cn("relative inline-grid size-[1.125rem] shrink-0 place-items-center", className)}>

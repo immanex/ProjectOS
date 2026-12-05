@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { knownProjectColor, projectFormSchema } from "./project-form-schema";
-import { byUrgency, describeSync } from "./task-labels";
+import { byUrgency, describeSync, dueGroup } from "./task-labels";
 
 describe("byUrgency", () => {
   it("puts the soonest deadline first, then the more urgent, and tasks with no deadline last", () => {
@@ -15,6 +15,18 @@ describe("byUrgency", () => {
       "late", "friday, high", "friday, low", "no deadline, high", "no deadline, low",
     ]);
   });
+});
+
+describe("dueGroup", () => {
+  const now = new Date(2026, 2, 10, 23, 30); // Tuesday 10 March, late evening
+  it.each([
+    ["2026-03-09", "overdue"],
+    ["2026-03-10", "today"],
+    ["2026-03-11", "week"],
+    ["2026-03-17", "week"],
+    ["2026-03-18", "later"],
+    [null, "none"],
+  ] as const)("%s falls in %s", (deadline, group) => expect(dueGroup(deadline, now)).toBe(group));
 });
 
 describe("describeSync", () => {

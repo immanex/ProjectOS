@@ -1,17 +1,27 @@
 import { useState } from "react";
-import { CalendarClock, Check } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ChevronDown, ListChecks } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getSupabaseClient } from "@/lib/supabase";
 import { useAuth } from "@/auth/auth-context";
-import { useWorkspace } from "@/workspaces/workspace-context";
-import type { ProjectSummary } from "@/workspaces/workspace-context";
+import { Button } from "@/components/ui/button";
+import { List } from "@/components/ui/card";
+import { Notice } from "@/components/ui/notice";
+import { Page, PageHeader } from "@/components/ui/page-header";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
+import { cn } from "@/lib/cn";
+import { getSupabaseClient } from "@/lib/supabase";
+import type { TaskStatus } from "@/projects/project-data";
+import { ProjectDot } from "@/projects/project-dot";
+import { byUrgency, dueGroup, dueGroups, statusLabels } from "@/projects/task-labels";
+import { Due, TaskStatusIcon, TaskStatusMenu } from "@/projects/task-parts";
+import { useWorkspace, type ProjectSummary } from "@/workspaces/workspace-context";
 
 type MyTask = {
   id: string;
   project_id: string;
   title: string;
   description: string | null;
-  status: "todo" | "in_progress" | "in_review" | "completed";
+  status: TaskStatus;
   priority: "high" | "medium" | "low";
   deadline: string | null;
   creator_id: string;
@@ -22,6 +32,7 @@ export default function MyTasksPage() {
   const { workspace, workspaceId, projects } = useWorkspace();
   const queryClient = useQueryClient();
   const [errorText, setErrorText] = useState("");
+  const [showDone, setShowDone] = useState(false);
   const tasksQuery = useQuery({
     queryKey: ["my-tasks", workspaceId, user?.id],
     enabled: Boolean(workspaceId && user),
@@ -39,11 +50,14 @@ export default function MyTasksPage() {
 
   const projectsById = new Map<string, ProjectSummary>(projects.map((project) => [project.id, project]));
   const tasks = tasksQuery.data ?? [];
-  const today = new Date().toISOString().slice(0, 10);
+  const open = tasks.filter((task) => task.status !== "completed").sort(byUrgency);
+  const done = tasks.filter((task) => task.status === "completed");
+  const groups = dueGroups
+    .map((group) => ({ ...group, tasks: open.filter((task) => dueGroup(task.deadline) === group.key) }))
+    .filter((group) => group.tasks.length > 0);
 
-  async function toggleCompleted(task: MyTask) {
+  async function setStatus(task: MyTask, status: TaskStatus) {
     setErrorText("");
-    const status = task.status === "completed" ? "todo" : "completed";
     const { data, error } = await getSupabaseClient().from("tasks").update({ status }).eq("id", task.id).select("id").maybeSingle();
     if (error || !data) {
       setErrorText("We couldn't update that task. Your project access may have changed.");
@@ -56,25 +70,93 @@ export default function MyTasksPage() {
     ]);
   }
 
+  const row = (task: MyTask) => (
+    <MyTaskRow key={task.id} onStatus={(status) => void setStatus(task, status)} project={projectsById.get(task.project_id)} task={task} />
+  );
+
   return (
-    <div className="mx-auto max-w-5xl">
-      <section className="mb-7"><p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#a29cff]">Your work</p><h1 className="mt-2 text-3xl font-extrabold tracking-tight text-white">My Tasks</h1><p className="mt-2 text-sm leading-6 text-[#8f9eb8]">Tasks assigned to you in {workspace?.name ?? "this workspace"}.</p></section>
-      {errorText && <p className="mb-4 rounded-lg border border-[#743749] bg-[#3d1f2c] px-4 py-3 text-sm text-[#ffd0d8]" role="alert">{errorText}</p>}
-      {tasksQuery.isLoading && <p className="py-12 text-center text-sm text-[#8c9ab2]" role="status">Loading your tasks…</p>}
-      {tasksQuery.isError && <div className="rounded-xl border border-[#743749] bg-[#3d1f2c] p-5 text-sm text-[#ffd0d8]" role="alert">Tasks couldn't load. <button className="ml-2 font-bold underline" onClick={() => void tasksQuery.refetch()} type="button">Retry</button></div>}
-      {!tasksQuery.isLoading && !tasksQuery.isError && tasks.length === 0 && <div className="rounded-xl border border-dashed border-[#34435d] bg-[#111a29] py-14 text-center"><Check className="mx-auto text-[#78d8b5]" size={25} /><p className="mt-3 text-sm font-semibold text-white">No tasks assigned to you</p><p className="mt-1 text-xs text-[#8c9ab2]">When a project member assigns you a task, it will show here.</p></div>}
-      <div className="space-y-3">
-        {tasks.map((task) => {
-          const project = projectsById.get(task.project_id);
-          const overdue = Boolean(task.deadline && task.deadline < today && task.status !== "completed");
-          return (
-            <article className="flex items-start gap-3 rounded-xl border border-[#26344a] bg-[#121a29] p-4 sm:p-5" key={task.id}>
-              <button aria-label={task.status === "completed" ? `Reopen ${task.title}` : `Complete ${task.title}`} className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border ${task.status === "completed" ? "border-[#64caa6] bg-[#1f5b4b] text-white" : "border-[#64748b] text-transparent hover:border-[#a99fff]"}`} onClick={() => void toggleCompleted(task)} type="button">{task.status === "completed" ? <Check size={12} /> : <span className="size-2 rounded-full bg-[#65738a]" />}</button>
-              <div className="min-w-0 flex-1"><p className={`text-sm font-semibold text-[#e6edfc] ${task.status === "completed" ? "line-through text-[#8291ab]" : ""}`}>{task.title}</p>{task.description && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#8c9ab2]">{task.description}</p>}<div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-[#8392aa]"><span>{project?.name ?? "Project"}</span><span aria-hidden="true">·</span><span className="capitalize">{task.status.replaceAll("_", " ")}</span><span className={`rounded px-1.5 py-1 ${task.priority === "high" ? "bg-[#4d2b3b] text-[#ffacba]" : task.priority === "low" ? "bg-[#253d38] text-[#95ddca]" : "bg-[#403928] text-[#e5ce8c]"}`}>{task.priority}</span>{task.deadline && <span className={`inline-flex items-center gap-1 rounded px-1.5 py-1 ${overdue ? "bg-[#4d2b3b] text-[#ffacba]" : "bg-[#29334c]"}`}><CalendarClock size={11} />{overdue ? "Overdue · " : "Due "}{task.deadline}</span>}</div></div>
-            </article>
-          );
-        })}
+    <Page>
+      <PageHeader
+        description={`Everything assigned to you in ${workspace?.name ?? "this workspace"}, soonest first.`}
+        title="My tasks"
+      />
+      {errorText && <Notice className="mb-6" onDismiss={() => setErrorText("")} tone="danger">{errorText}</Notice>}
+
+      {tasksQuery.isPending ? (
+        <SkeletonList label="Loading your tasks" rows={4} />
+      ) : tasksQuery.isError ? (
+        <ErrorState onRetry={() => void tasksQuery.refetch()} retrying={tasksQuery.isFetching} title="Your tasks didn't load" />
+      ) : tasks.length === 0 ? (
+        <EmptyState icon={<ListChecks />} title="Nothing is assigned to you">
+          When someone gives you a task in one of your projects, it shows up here.
+        </EmptyState>
+      ) : (
+        <div className="space-y-10">
+          {open.length === 0 && (
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-6 text-center text-13 text-muted-foreground">
+              You've finished everything assigned to you.
+            </p>
+          )}
+          {groups.map((group) => (
+            <section aria-labelledby={`due-${group.key}`} key={group.key}>
+              <div className="mb-3 flex items-baseline gap-2">
+                <h2 className={cn("text-15 font-semibold tracking-[-0.01em]", group.key === "overdue" && "text-danger")} id={`due-${group.key}`}>{group.label}</h2>
+                <span className="text-13 text-subtle-foreground">{group.tasks.length}</span>
+              </div>
+              <List>{group.tasks.map(row)}</List>
+            </section>
+          ))}
+          {done.length > 0 && (
+            <section aria-labelledby="due-done">
+              <div className="mb-3 flex items-center gap-2">
+                <TaskStatusIcon status="completed" />
+                <h2 className="text-15 font-semibold tracking-[-0.01em]" id="due-done">Done</h2>
+                <span className="text-13 text-subtle-foreground">{done.length}</span>
+                <Button aria-expanded={showDone} className="ml-auto" onClick={() => setShowDone((current) => !current)} size="sm" variant="ghost">
+                  {showDone ? "Hide" : "Show"}
+                  <ChevronDown aria-hidden="true" className={cn("transition-transform", showDone && "rotate-180")} />
+                </Button>
+              </div>
+              {showDone && <List>{done.map(row)}</List>}
+            </section>
+          )}
+        </div>
+      )}
+    </Page>
+  );
+}
+
+function MyTaskRow({ task, project, onStatus }: { task: MyTask; project: ProjectSummary | undefined; onStatus: (status: TaskStatus) => void }) {
+  const done = task.status === "completed";
+  // Archived projects can be read but not changed, so their tasks show where they stand without a menu.
+  const archived = project?.status === "archived";
+  const midway = task.status === "in_progress" || task.status === "in_review";
+
+  return (
+    <li className="flex items-start gap-3 px-3 py-3 sm:px-4">
+      {archived ? (
+        <span className="grid size-5 shrink-0 place-items-center"><TaskStatusIcon status={task.status} /></span>
+      ) : (
+        <TaskStatusMenu onChange={onStatus} status={task.status} title={task.title} />
+      )}
+      <div className="min-w-0 flex-1">
+        <Link
+          className={cn("rounded-sm text-sm font-medium wrap-anywhere hover:underline", done && "text-muted-foreground line-through decoration-border-strong")}
+          to={`/projects/${task.project_id}/tasks`}
+        >
+          {task.title}
+        </Link>
+        {task.description && <p className="mt-0.5 line-clamp-2 text-13 text-pretty whitespace-pre-line text-muted-foreground">{task.description}</p>}
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-13 text-muted-foreground">
+          <span className="inline-flex min-w-0 items-center gap-1.5"><ProjectDot color={project?.color ?? null} /><span className="truncate">{project?.name ?? "A project"}</span></span>
+          {archived && <><span aria-hidden="true">·</span><span>Archived</span></>}
+          {midway && <><span aria-hidden="true">·</span><span>{statusLabels[task.status]}</span></>}
+          {task.deadline && <><span aria-hidden="true">·</span><Due deadline={task.deadline} done={done} /></>}
+          {task.priority !== "medium" && !done && (
+            <><span aria-hidden="true">·</span><span className={cn(task.priority === "high" && "font-medium text-warning")}>{task.priority === "high" ? "High priority" : "Low priority"}</span></>
+          )}
+        </p>
       </div>
-    </div>
+    </li>
   );
 }

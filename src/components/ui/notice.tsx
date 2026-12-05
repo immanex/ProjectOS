@@ -10,8 +10,10 @@ const tones = {
   neutral: { icon: Info, box: "border-border bg-muted", text: "text-muted-foreground" },
 } as const;
 
+export type NoticeTone = keyof typeof tones;
+
 type NoticeProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
-  tone?: keyof typeof tones;
+  tone?: NoticeTone;
   title?: ReactNode;
   action?: ReactNode;
   onDismiss?: () => void;

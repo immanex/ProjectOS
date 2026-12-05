@@ -1,4 +1,5 @@
 import type { StatusTone } from "@/components/ui/status";
+import { daysFromNow } from "@/lib/format";
 import type { ProjectTask, TaskPriority, TaskStatus } from "./project-data";
 
 export const taskStatuses: TaskStatus[] = ["todo", "in_progress", "in_review", "completed"];
@@ -17,6 +18,23 @@ export function byUrgency(a: Pick<ProjectTask, "deadline" | "priority">, b: Pick
     return a.deadline < b.deadline ? -1 : 1;
   }
   return priorityRank[a.priority] - priorityRank[b.priority];
+}
+
+export type DueGroup = "overdue" | "today" | "week" | "later" | "none";
+
+export const dueGroups: { key: DueGroup; label: string }[] = [
+  { key: "overdue", label: "Overdue" },
+  { key: "today", label: "Due today" },
+  { key: "week", label: "Due in the next 7 days" },
+  { key: "later", label: "Due later" },
+  { key: "none", label: "No deadline" },
+];
+
+/** When an open task falls due, in the buckets people plan their week by. */
+export function dueGroup(deadline: string | null, now = new Date()): DueGroup {
+  if (!deadline) return "none";
+  const days = daysFromNow(deadline, now);
+  return days < 0 ? "overdue" : days === 0 ? "today" : days <= 7 ? "week" : "later";
 }
 
 /** How a task kept in step with Notion stands. Nothing to say while it's simply in sync. */

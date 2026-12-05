@@ -6,20 +6,11 @@ import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { List } from "@/components/ui/card";
 import { confirmAction } from "@/components/ui/confirm";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Notice } from "@/components/ui/notice";
 import { Segmented } from "@/components/ui/segmented";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
-import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { daysFromNow } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -27,7 +18,7 @@ import { NewTaskDialog } from "@/projects/new-task-dialog";
 import { useProject } from "@/projects/project-context";
 import { projectTasksKey, useProjectParticipants, useProjectTasks, type ProjectTask, type TaskStatus } from "@/projects/project-data";
 import { byUrgency, describeSync, statusLabels, taskStatuses } from "@/projects/task-labels";
-import { Due, TaskStatusIcon } from "@/projects/task-parts";
+import { Due, TaskStatusIcon, TaskStatusMenu } from "@/projects/task-parts";
 import { useWorkspace } from "@/workspaces/workspace-context";
 
 type Filter = "everyone" | "mine";
@@ -225,27 +216,7 @@ function TaskRow({ task, assignee, you, editable, active, onStatus, onDelete }: 
   return (
     <li className="flex items-start gap-3 px-3 py-3 sm:px-4">
       {canChange ? (
-        <DropdownMenu>
-          <Tooltip content="Change status">
-            <DropdownMenuTrigger asChild>
-              <button
-                aria-label={`Change the status of ${task.title}, now ${statusLabels[task.status]}`}
-                className="-m-1 grid size-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-secondary pointer-coarse:size-10 pointer-coarse:-m-2.5"
-                type="button"
-              >
-                <TaskStatusIcon status={task.status} />
-              </button>
-            </DropdownMenuTrigger>
-          </Tooltip>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>Status</DropdownMenuLabel>
-            <DropdownMenuRadioGroup onValueChange={(value) => { if (value !== task.status) onStatus(value as TaskStatus); }} value={task.status}>
-              {taskStatuses.map((status) => (
-                <DropdownMenuRadioItem key={status} value={status}><TaskStatusIcon status={status} />{statusLabels[status]}</DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <TaskStatusMenu onChange={onStatus} status={task.status} title={task.title} />
       ) : (
         <span className="grid size-5 shrink-0 place-items-center"><TaskStatusIcon status={task.status} /></span>
       )}
