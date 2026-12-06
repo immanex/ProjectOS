@@ -10,6 +10,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { SkipLink } from "@/components/ui/skip-link";
 import { PageLoading, PageSkeleton } from "@/components/ui/states";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useAppStore } from "@/state/app-store";
@@ -138,7 +139,7 @@ export default function WorkspaceLayout() {
 
   return (
     <WorkspaceScope.Provider value={scopeValue}>
-      <a className="fixed top-2 left-2 z-50 -translate-y-20 rounded-lg bg-foreground px-4 py-2.5 text-sm font-semibold text-background focus:translate-y-0" href="#main">Skip to content</a>
+      <SkipLink />
       <div className="min-h-svh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
         <aside aria-label="Sidebar" className="sticky top-0 hidden h-svh flex-col border-r bg-sidebar lg:flex"><Sidebar {...sidebar} /></aside>
 

@@ -235,7 +235,8 @@ These live in `src/integrations/` and are reusable for any connected app:
 ## Accessibility
 
 - Every control has a visible label, or an `aria-label` when its purpose is clear from the layout (row actions, search boxes). Labels for row actions name the item: "More for Fit counters".
-- Focus is always visible (`:focus-visible` uses the ring color), and there's a skip link to the main content.
+- Focus is always visible (`:focus-visible` uses the ring color).
+- A layout with navigation before its content starts with `SkipLink`, and its `main` takes `id="main"` and `tabIndex={-1}` so focus moves there, not just the scroll position. The workspace layout and the landing page both do this.
 - Announce changes: `Notice` handles its own role. Progress text uses `role="status"`.
 - Touch targets grow on coarse pointers (`pointer-coarse:`). Don't fix heights below 32px for anything clickable.
 - Motion is short, and turned off entirely under `prefers-reduced-motion`.
