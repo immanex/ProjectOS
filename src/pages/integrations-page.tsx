@@ -397,7 +397,7 @@ export default function IntegrationsPage() {
       && source.provider_resource_id === resource.container_resource_id)
       ?? sources.find((source) => source.connection_id === resource.connection_id
         && source.container_resource_id === resource.container_resource_id);
-    const displayName = parent?.display_name.replaceAll("Â·", "·");
+    const displayName = parent?.display_name.replaceAll("\u00c2\u00b7", "\u00b7");
     return displayName?.split(/\s+(?:\/|·)\s+/u)[0]?.trim() || displayName;
   }
 
@@ -1584,7 +1584,7 @@ export default function IntegrationsPage() {
                       const disabled = mapping.status !== "connected" || syncMutation.isPending;
                       const state: { tone: StatusTone; label: string } = mapping.status === "connected" ? { tone: "success", label: "Connected" }
                         : mapping.status === "error" ? { tone: "danger", label: "Stopped syncing" } : { tone: "neutral", label: "Notion isn't connected" };
-                      const database = (knowledgeContainersQuery.data ?? []).find((source) => source.provider_resource_id === mapping.external_source_id)?.display_name.replaceAll("Â·", "·");
+                      const database = (knowledgeContainersQuery.data ?? []).find((source) => source.provider_resource_id === mapping.external_source_id)?.display_name.replaceAll("\u00c2\u00b7", "\u00b7");
                       const message = syncMessage[mapping.id];
                       return (
                         <ItemRow
