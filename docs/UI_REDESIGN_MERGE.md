@@ -6,7 +6,7 @@ This file records how the one conflict was resolved, what changed behavior on pu
 
 ## How it was merged
 
-1. The calendar event-update work, left uncommitted on `main` when the previous agent's session ended, was committed to `main` as `4a2dd7c`, with its encoding repaired.
+1. The calendar event-update work, left uncommitted on `main` when the previous agent's session ended, was committed to `main` as `4a2dd7c`, with its encoding repaired. Its migration and two functions were already deployed to Supabase, with the same code.
 2. `main` was merged into this branch. The one conflict, in `src/pages/google-calendar-panel.tsx`, was resolved as described below, and everything was checked again.
 3. A follow-up commit changed how the panel's update flow shows its messages, as described in [After the merge](#after-the-merge).
 4. `main` was fast-forwarded to the result.
@@ -218,9 +218,8 @@ These are in logic or configuration this branch doesn't own.
 4. **README** still says members are managed in Settings. They're managed in Team now.
 5. **Team page.** The branch for removing yourself is unreachable, because `remove_workspace_member` refuses to remove the caller. Leaving a workspace needs its own function if it's wanted.
 6. **Gmail and Google Calendar panels** don't refresh the shared `["integration-connections"]` query after they connect or disconnect. The Integrations overview checks again whenever it's shown, so this only matters for code that reads that query in the meantime.
-7. **Calendar event updates may not be deployed.** The previous session ended just after the update work passed its checks, so it isn't known whether migration `20261204001300_calendar_event_updates.sql` and the `calendar-action-update-plan` and `calendar-action-execute` functions reached Supabase. Until they do, "Review the change" fails. Deploy all three together, before or with the frontend.
-8. **`plan_calendar_update_action` lets some missing values through.** Its checks compare `p_input ->> 'event_id'`, `'start_iso'` and `'end_iso'` with `!~`, which gives `NULL`, not `true`, when a value is missing. The edge function checks all three first, and the caller must already be able to write to the calendar, so this is defense in depth. Wrap them in `COALESCE` in a new migration, rather than editing one that may already be applied.
-9. **Two files share one name on Windows.** `main` tracks both `docs/IMPLEMENTATION_PROGRESS.md`, the current record, and `docs/implementation-progress.md`, an older report. On a case-insensitive file system, such as Windows or macOS by default, they're one file in a checkout, so writing either overwrites both. In the previous agent's checkout, a short note meant to replace the older report, pointing to the current record, now stands in for both, so the current record can't be read there. Git still has both. Keep one name, and point links that use the other at it.
+7. **`plan_calendar_update_action` lets some missing values through.** Its checks compare `p_input ->> 'event_id'`, `'start_iso'` and `'end_iso'` with `!~`, which gives `NULL`, not `true`, when a value is missing. The edge function checks all three first, and the caller must already be able to write to the calendar, so this is defense in depth. Wrap them in `COALESCE` in a new migration, rather than editing `20261204001300`, which is already applied.
+8. **Two files share one name on Windows.** `main` tracks both `docs/IMPLEMENTATION_PROGRESS.md`, the current record, and `docs/implementation-progress.md`, an older report. On a case-insensitive file system, such as Windows or macOS by default, they're one file in a checkout, so writing either overwrites both. In the previous agent's checkout, a short note meant to replace the older report, pointing to the current record, now stands in for both, so the current record can't be read there. Git still has both. Keep one name, and point links that use the other at it.
 
 ## Checking the merge
 
