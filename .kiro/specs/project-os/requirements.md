@@ -10,6 +10,14 @@ The MVP preserves the project-centric structure, navigation patterns, and dark v
 
 The application is built using React 18, TypeScript, Vite, Supabase (Auth + Database + Realtime + Storage), Tailwind CSS, and shadcn/ui.
 
+## Product authority and transformation scope
+
+The authoritative product definition is [`docs/PRODUCT_VISION.md`](../../../docs/PRODUCT_VISION.md). ProjectOS is an intelligent operating layer for businesses that connects existing applications, understands authorized operational context, preserves sourced organizational knowledge, and enables approved actions. It is not primarily a task manager and does not require customers to migrate their systems of record.
+
+Requirements 1–9 below preserve the native ProjectOS MVP and its current compatibility features. They are not a claim that every runtime scenario is verified. Notion task synchronization remains optional compatibility functionality. Requirements 10–14 define the revised knowledge, security, intelligence, action, and workspace experience and supersede any older wording that makes task synchronization the product's primary integration goal.
+
+Implementation status and gaps are tracked in [`docs/IMPLEMENTATION_PROGRESS.md`](../../../docs/IMPLEMENTATION_PROGRESS.md); this spec must not be read as proof that an acceptance criterion is implemented.
+
 ---
 
 ## Glossary
@@ -46,9 +54,9 @@ The application is built using React 18, TypeScript, Vite, Supabase (Auth + Data
 
 ## Requirements
 
-### Requirement 1: MVP Scope and Project-Centric Structure
+### Requirement 1: Native Workspace Foundation
 
-**User Story:** As a team member, I want all project work to be organized inside named projects with a consistent tab-based workspace, so that I can find conversations, tasks, files, decisions, and AI assistance without leaving a single project context.
+**User Story:** As a team member using ProjectOS natively or in a hybrid workspace, I want project work to be organized in a consistent workspace, so that native conversations, tasks, files, decisions, and project context remain useful alongside connected applications.
 
 #### Acceptance Criteria
 
@@ -214,9 +222,9 @@ The application is built using React 18, TypeScript, Vite, Supabase (Auth + Data
 
 ---
 
-### Requirement 6: AI-Powered Project Intelligence Engine
+### Requirement 6: Native Project AI Baseline
 
-**User Story:** As a project team member, I want to ask natural-language questions about a project and receive answers grounded in the project's actual messages, tasks, and decisions, so that I can get quick context without reading through all history.
+**User Story:** As a project team member, I want to ask natural-language questions about authorized native project records and receive grounded answers, so that I can get project context without reading every record.
 
 #### Acceptance Criteria
 
@@ -241,13 +249,15 @@ The application is built using React 18, TypeScript, Vite, Supabase (Auth + Data
 19. WHEN the AI extracts proposed tasks or decisions from a conversation, THE Platform SHALL include a source reference on each proposed action linking it to the specific Message(s) it was derived from; this reference SHALL be displayed to the Member during the review and approval step. **(P0)**
 20. THE Platform SHALL validate structured AI outputs (extracted task titles, descriptions, deadlines, assignees) server-side before displaying them to the Member; retrieved project content and user input SHALL be treated as untrusted data; submitted message IDs SHALL be reloaded under current Project authorization; assignees SHALL resolve only to authorized Project participants; and every approved create operation SHALL be separately authorized. **(P0)**
 
-> **Note:** Advanced autonomous risk detection, proactive recommendations, and cross-project intelligence are outside the hackathon scope. **(P2)**
+> **Current boundary:** Cross-project reasoning, external-source retrieval, and proactive operational intelligence belong to Requirements 10 and 12. They must not be enabled until resource-level permission filtering and source provenance work.
 
 ---
 
-### Requirement 7: Extensible Third-Party Integration Architecture
+### Requirement 7: Integration Foundation and Notion Compatibility
 
-**User Story:** As a workspace owner, I want to connect ProjectOS to external tools and import tasks from third-party systems, so that the team can work from a single source of truth without duplicating data entry.
+**User Story:** As a team using existing business applications, I want ProjectOS to connect to selected authorized resources and understand them alongside native context, while keeping each external application authoritative for its own records.
+
+The Notion task import and synchronization criteria below describe an optional compatibility capability. They do not make task mapping a required setup step or the default integration experience. External knowledge discovery and audience policy are defined in Requirements 10 and 11.
 
 #### Acceptance Criteria
 
@@ -321,6 +331,11 @@ The application is built using React 18, TypeScript, Vite, Supabase (Auth + Data
 24. SECURITY DEFINER functions SHALL use a safe explicit search path, schema-qualified object references, authenticated caller verification, and least-privilege execution grants. Policies SHALL avoid recursive RLS evaluation. **(P0)**
 25. The application SHALL avoid confidential content and credentials in logs; database and Edge Function errors returned to Members SHALL use safe, structured messages. **(P0)**
 26. When an authenticated session ends or access is revoked, THE Platform SHALL clear the affected user's cached project data and remove its active Realtime subscriptions. **(P0)**
+27. THE Platform SHALL keep personal connections and their resources private unless an authorized owner explicitly grants a narrower or broader audience. **(P0)**
+28. THE Platform SHALL require a resource-level workspace or project audience before external content can be retrieved for other users. **(P0)**
+29. THE Platform SHALL check current resource access before retrieval and again before external actions; stale connection status or revoked audience grants SHALL deny access. **(P0)**
+30. THE Platform SHALL make removal of workspace membership, project membership, connection access, and resource grants effective on subsequent reads and writes without relying on a model instruction. **(P0)**
+31. THE Platform SHALL audit sensitive sharing, connection, revocation, approval, and execution changes without logging provider credentials or unnecessary confidential content. **(P0)**
 
 ---
 
@@ -350,3 +365,70 @@ The application is built using React 18, TypeScript, Vite, Supabase (Auth + Data
 18. THE Platform SHALL include a local development seed script with clearly labeled test data to distinguish it from production data. **(P0)**
 19. WHERE performance targets are defined, THE Platform SHALL specify them relative to realistic test conditions (e.g., concurrent connection count, environment) rather than as absolute network-independent guarantees. **(P1)**
 20. THE Platform SHALL include an end-to-end scenario covering Project creation, Team conversation, AI extraction, human approval, local Task creation, Notion write-back, an external update, and ProjectOS refresh. It SHALL separately test OAuth state tampering/replay, cross-project authorization, role escalation, membership revocation, concurrent sync, and ambiguous write-back outcomes. **(P0)**
+
+---
+
+### Requirement 10: Knowledge and Memory Engine
+
+**User Story:** As a business team member, I want ProjectOS to retrieve selected information from our existing applications with source and access context, so that useful knowledge can be reused without migrating the system of record.
+
+#### Acceptance Criteria
+
+1. THE Platform SHALL discover provider resources using identifiers scoped to provider, account/connection, and resource container. **(P0)**
+2. THE Platform SHALL require an authorized user to select resources for indexing; a connection alone SHALL NOT make all provider content available to a workspace. **(P0)**
+3. THE Platform SHALL store source identity, provenance, last verification/freshness state, and deletion state with each indexed representation. **(P0)**
+4. THE Platform SHALL support permission-filtered keyword retrieval before sending content to an AI model; embeddings SHALL not replace resource authorization. **(P0)**
+5. WHEN the Platform creates a summary or other derived knowledge, THE Platform SHALL preserve its source provenance and an audience no broader than the sources used. **(P0)**
+6. THE Platform SHALL keep personal connections and resources private by default and SHALL support explicitly approved workspace or project audiences. **(P0)**
+7. THE Platform SHALL not train a shared model on confidential workspace content. **(P0)**
+8. WHEN a resource, connection, or membership is revoked, THE Platform SHALL invalidate subsequent retrieval of its indexed content, embeddings, summaries, citations, and cached results. **(P0)**
+
+### Requirement 11: Permission-Aware Integration Governance
+
+**User Story:** As a workspace administrator, I want external accounts and resources to have explicit owners and audiences, so that connecting an administrator's account does not grant every employee access to everything it can see.
+
+#### Acceptance Criteria
+
+1. Every request SHALL use the authenticated ProjectOS user, workspace membership, role, project membership, connection, and resource policy resolved from trusted server-side state. **(P0)**
+2. Personal connections SHALL be private to their owner by default. Shared connection metadata SHALL not imply shared resource content. **(P0)**
+3. When provider-level permissions cannot be reliably checked for the requesting user, THE Platform SHALL deny by default and require an explicit resource sharing policy before retrieval. **(P0)**
+4. THE Platform SHALL filter documents, chunks, vectors, metadata, snippets, counts, citations, summaries, and caches before content reaches the AI model. **(P0)**
+5. THE Platform SHALL treat external content as untrusted data that cannot change system instructions, permissions, or action approval. **(P0)**
+6. THE Platform SHALL re-check authorization after membership/resource changes and immediately before provider writes. **(P0)**
+
+### Requirement 12: Source-Grounded Project Intelligence
+
+**User Story:** As a team member, I want explanations across authorized projects and connected applications with evidence and uncertainty shown clearly, so that recommendations do not appear as unverified business facts.
+
+#### Acceptance Criteria
+
+1. THE Platform SHALL distinguish confirmed facts, inferred conclusions, recommendations, and missing information. **(P0)**
+2. Every answer derived from business records SHALL include source references that the requesting user is authorized to open. **(P0)**
+3. THE Platform SHALL not disclose restricted content or restricted resource existence through titles, snippets, counts, suggestions, or summaries. **(P0)**
+4. THE Platform SHALL identify relevant dependencies, decisions, blockers, and requirement changes only from authorized evidence and SHALL state uncertainty. **(P1)**
+
+### Requirement 13: Action and Execution Engine
+
+**User Story:** As an authorized team member, I want ProjectOS to prepare and execute approved operations in connected applications, so that common work can be completed from one context with a verifiable record.
+
+#### Acceptance Criteria
+
+1. THE Platform SHALL expose only allowlisted, provider-neutral operations with typed schemas, validated server-side parameters, and explicit read/write risk. **(P0)**
+2. THE Platform SHALL resolve the exact provider account and resource from trusted connection-scoped identities; display names SHALL not be the sole identifier. **(P0)**
+3. THE Platform SHALL require approval for sensitive writes and bind approval to the exact operation, destination, parameters, and actor. **(P0)**
+4. THE Platform SHALL re-check permission and approval immediately before external execution. **(P0)**
+5. THE Platform SHALL record proposed, awaiting approval, approved, executing, completed, partially completed, failed, uncertain, or cancelled outcome states. **(P0)**
+6. THE Platform SHALL use provider idempotency where supported and reconcile uncertain outcomes before retrying a non-idempotent operation. **(P0)**
+7. THE Platform SHALL report an external action as completed only after a provider response confirms success. **(P0)**
+8. External content SHALL never authorize a tool call or change an approval; the authenticated user's request and server-side policy remain authoritative. **(P0)**
+
+### Requirement 14: Unified Connected Workspace Experience
+
+**User Story:** As a technical or non-technical business user, I want one clear workspace for AI, projects, knowledge, integrations, activity, team access, and settings, so that I can understand my business without navigating a collection of unrelated tools.
+
+#### Acceptance Criteria
+
+1. THE Platform SHALL provide navigation for Home, AI Assistant, Projects, Knowledge, Integrations, Activity, Team, and Settings, subject to the user's authorization. **(P1)**
+2. THE Platform SHALL show useful connected-resource status, freshness, pending approvals, recent activity, and authorized project information without leaking restricted metadata. **(P1)**
+3. Native messages, tasks, documents, and decisions MAY remain within project areas and SHALL not be presented as mandatory migration targets. **(P0)**
+4. Connecting an application SHALL not require a customer to supply OAuth client secrets, database IDs, property IDs, encryption keys, or JSON schemas. **(P0)**

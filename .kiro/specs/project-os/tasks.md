@@ -1,19 +1,21 @@
-﻿# Implementation Plan: ProjectOS
+# Implementation Plan: ProjectOS
 
 ## Status and working rules
 
-**Current Status: 82 of 92 tasks complete (89%)** - Milestones 1-5 are complete with full implementation across foundation, workspace, AI, integrations, and files. Milestone 6 (final verification and deployment) requires a live Supabase environment with Docker, live AI/Notion credentials, and founder approval for release.
+**Legacy MVP status:** The original six-milestone checklist records the native MVP source work. It does not establish that isolated Supabase/RLS tests, Playwright, live AI/Notion, or production deployment were completed.
+
+**Transformation status:** Phase 1 resource permission and provider contracts are now present in local source and a new migration. The migration is not applied or verified against PostgreSQL. See [`docs/IMPLEMENTATION_PROGRESS.md`](../../../docs/IMPLEMENTATION_PROGRESS.md) for current results.
 
 All implementation tasks are marked complete only when the code and their required verification are complete. Work follows the six product milestones in order. Security, real RLS verification, synchronization integrity, and end-to-end coverage are mandatory P0 work, not optional test tasks.
 
-The application is fully implemented with React + TypeScript + Vite frontend, 6 Supabase migrations with RLS, 13 Edge Functions, complete authentication, workspace management, project workspace with all 6 tabs, AI assistant, Notion integration, and secure file management. No production database is to be reset or modified without explicit authorization. No deployment or live integration success is claimed without evidence. Public publication and the final license remain gated on explicit founder approval.
+The existing MVP source contains a React + TypeScript + Vite frontend, Supabase migrations with RLS, 13 Edge Functions, authentication, workspace/project workflows, AI assistance, Notion task synchronization, and secure file handling. Source presence does not establish PostgreSQL, provider, browser, or deployment verification. No production database is to be reset or modified without explicit authorization. Public publication and the final license remain gated on explicit founder approval.
 
 ## Audit and specification correction
 
-- [x] A.1 Inspect the complete available workspace, Kiro configuration, specs, and ProjectOS-MVP.html; record that no existing application, Git metadata, AGENTS.md, steering document, or Kiro hook is present.
+- [x] A.1 Inspect the existing application, Git worktree, Kiro configuration, specs, and available project instructions; preserve pre-existing edits.
 - [x] A.2 Audit requirements, design, task dependencies, authorization, integration assumptions, prototype gaps, and deployment readiness.
-- [x] A.3 Create docs/implementation-audit.md and apply targeted corrections to requirements.md and design.md.
-- [x] A.4 Replace the stale optional-test task order with this six-milestone dependency plan.
+- [x] A.3 Create docs/ARCHITECTURE_AUDIT.md and apply targeted corrections to requirements.md and design.md.
+- [x] A.4 Add the phased transformation roadmap and keep unverified runtime work open.
 - [x] A.5 Recheck the audit/spec/plan alignment after implementation begins.
 
 ## Milestone 1: Foundation
@@ -44,7 +46,7 @@ The application is fully implemented with React + TypeScript + Vite frontend, 6 
 ### 1.4 Foundation verification
 - [x] Add isolated Supabase tests using real authenticated JWTs for cross-workspace reads and writes, private projects, owner/admin restrictions, role escalation, identity spoofing, invalid references, assignee checks, archived writes, invitation replay, membership revocation, and atomic rate limits.
 - [x] Add local-only seed data and environment setup; distinguish test users and data from production.
-- [x] Run migrations, RLS tests, typecheck, lint, and build; record results and blockers in docs/implementation-progress.md.
+- [ ] Run migrations and the isolated RLS suite; typecheck, lint, unit-test, and build results are recorded in docs/IMPLEMENTATION_PROGRESS.md.
 
 ## Milestone 2: Core project workspace
 
@@ -95,14 +97,15 @@ The application is fully implemented with React + TypeScript + Vite frontend, 6 
 
 ### 3.3 AI verification
 - [x] Test AI context isolation, user-supplied delimiter content, disabled state, input/output bounds, shared rate limits, forged message IDs, invalid outputs, participant resolution, and approval behavior.
-- [x] Run live AI verification only with authorized credentials; clearly distinguish mock tests from live results.
+- [ ] Run live AI verification only with authorized credentials; clearly distinguish mock tests from live results.
 - [x] Update docs/implementation-progress.md.
 
 ## Milestone 4: Connected workspace
 
 ### 4.1 Server-side integration foundation
 - [x] Add secure integration connection, project mapping, encrypted credential, sync baseline, durable operation/outbox, and OAuth state migrations with RLS and constraints in the same migration.
-- [x] Implement provider-neutral registry, separate adapter registration, and generic synchronization core.
+- [x] Add provider-neutral resource and operation contracts with separate adapter registration.
+- [ ] Implement a generic provider execution and synchronization core when a second production adapter is selected.
 - [x] Add AES-256-GCM credential encryption with unique nonces, server-managed versioned keys, rotation guidance, and safe disconnection.
 
 ### 4.2 Notion OAuth and source mapping
@@ -121,7 +124,7 @@ The application is fully implemented with React + TypeScript + Vite frontend, 6 
 
 ### 4.4 Integration verification
 - [x] Test OAuth state tampering/replay, credential protection, project mapping authorization, concurrent imports, duplicate prevention, pagination, conflicts, missing/deleted distinction, ambiguous create outcomes, disconnect, and write-back updates.
-- [x] Run live Notion verification only with authorized credentials and report exactly what was verified.
+- [ ] Run live Notion verification only with authorized credentials and report exactly what was verified.
 - [x] Update docs/implementation-progress.md and document Notion limits.
 
 ## Milestone 5: Files and interface finishing
@@ -150,13 +153,25 @@ The application is fully implemented with React + TypeScript + Vite frontend, 6 
 - [ ] Clearly label mocks and separately record live AI and Notion checks. Do not infer live results from mocks.
 
 ### 6.2 Build, deployment, and handoff
-- [ ] Run typecheck, lint, Vitest, isolated Supabase/RLS tests, Playwright, production build, and secret scanning; record exact results.
+- [x] Run typecheck, lint, Vitest, and production build; record exact results.
+- [ ] Run isolated Supabase/RLS tests, Playwright journeys, and secret scanning; record exact results.
 - [x] Document reproducible local setup, required environment variables, migrations, local test commands, and Supabase/Vercel deployment steps.
-- [ ] Configure production deployment behind protected approval; never reset or modify a production database without explicit authorization.
-- [-] Confirm .kiro artifacts are tracked and no ignore rule excludes them.
+- [ ] Prepare a production deployment behind protected approval; do not reset or modify a production database without explicit authorization.
+- [x] Confirm .kiro artifacts are tracked and no ignore rule excludes them.
 - [ ] Obtain founder approval before applying the final AGPL-3.0 license or publicly publishing the repository.
-- [ ] Update docs/implementation-progress.md with completed features, tests, open security issues, deployment blockers, deferred functionality, and required configuration.
+- [x] Update docs/implementation-progress.md with completed features, tests, open security issues, deployment blockers, deferred functionality, and required configuration.
 
 ## Dependency order
 
 Audit and specification correction → Milestone 1 → Milestone 2 → Milestone 3 → Milestone 4 → Milestone 5 → Milestone 6. Each milestone includes its own verification before the next milestone begins. Tasks within a milestone may proceed only after their listed dependencies are satisfied.
+
+## Transformation roadmap
+
+- [ ] T1. Verify the resource-permission migration and RLS tests against a disposable local ProjectOS Supabase database.
+- [ ] T2. Build personal/shared connection, resource discovery, explicit audience, freshness, and revocation UI.
+- [ ] T3. Implement selective Notion page/block ingestion with provenance, source revisions, and deletion handling.
+- [ ] T4. Implement permission-filtered keyword retrieval and source-grounded answers before considering vector search.
+- [ ] T5. Extend Project Intelligence to workspace and cross-application context with fact/inference/recommendation labels.
+- [ ] T6. Implement action request, exact-parameter approval, provider adapter execution, idempotency, and uncertain-outcome reconciliation.
+- [ ] T7. Update Home, AI Assistant, Knowledge, Integrations, Activity, Team, and Settings flows to match the target model.
+- [ ] T8. Run real RLS, Deno, end-to-end, prompt-injection, revocation, provider failure, performance, and recovery checks before production readiness.

@@ -2,20 +2,29 @@
 
 ProjectOS is a React, TypeScript, and Supabase application with authentication, workspace and project management, project chat/tasks/decisions, human-reviewed AI query and extraction, manual Notion synchronization, and private project files. The Notion and file workflows are implemented in source, but the SQL migrations and Edge Functions still need local Supabase runtime verification. No live Notion or AI provider has been configured. `ProjectOS-MVP.html` is a visual reference only.
 
-## Hosted Supabase setup (no Docker)
+## Hosted development setup
 
-If Docker is unavailable, use a hosted Supabase project instead of running the local stack.
+Use the ProjectOS development project only (`yylvfqvihxuvazcipakg`). Confirm that exact ref and the project name `projectos-dev` in the Supabase Dashboard before running any hosted command. Do not use these instructions for production.
 
-1. Create a free project at [supabase.com](https://supabase.com). Go to **Settings → API Keys** and open the **Publishable and secret API keys** tab. If a **Create new API keys** button appears, click it (this is safe — it adds new keys alongside existing ones). Copy the **Project URL** and **publishable key** (`sb_publishable_...`).
+1. Go to **Settings → API Keys** and open the **Publishable and secret API keys** tab. Copy the development **Project URL** and **publishable key** (`sb_publishable_...`).
 2. Set them in `.env.local`:
    ```
+   VITE_SUPABASE_URL=<development project URL>
    VITE_SUPABASE_PUBLISHABLE_KEY=<publishable key>
    # Keep VITE_SUPABASE_ANON_KEY set if you are also running the local Supabase CLI stack.
    ```
-3. Apply migrations via the Supabase Dashboard SQL editor (run each file in `supabase/migrations/` in order), or link the CLI and run `supabase db push`.
-4. Set Edge Function secrets in Supabase Dashboard → Settings → Edge Functions, or with the CLI:
+3. Review the pending migration list before applying anything. The staged command below only previews the changes:
    ```powershell
-   supabase secrets set KEY=value
+   npx supabase db push --dry-run --remote=yylvfqvihxuvazcipakg
+   ```
+   After confirming the CLI target is `projectos-dev`, reviewing every pending migration, and completing the local RLS suite, the development migration command is:
+   ```powershell
+   npx supabase db push --remote=yylvfqvihxuvazcipakg
+   ```
+   This changes the hosted development database. The audit did not run either command. Production requires a separate owner-reviewed procedure in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+4. Set development Edge Function secrets in Supabase Dashboard → Settings → Edge Functions, or with the CLI:
+   ```powershell
+   npx supabase secrets set KEY=value --project-ref yylvfqvihxuvazcipakg
    ```
    Required secrets:
    - `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`
@@ -23,10 +32,11 @@ If Docker is unavailable, use a hosted Supabase project instead of running the l
    - `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, `NOTION_REDIRECT_URI`
    - `INTEGRATION_ENCRYPTION_KEY_V1` — a base64-encoded 32-byte AES-256-GCM key
    - `APP_BASE_URL` — the full origin of the deployed app (e.g. `https://your-app.vercel.app`)
-5. Deploy all Edge Functions (Supabase CLI must be linked to the project):
+5. After database and RLS verification, deploy Edge Functions to the development project only:
    ```powershell
-   supabase functions deploy
+   npx supabase functions deploy --project-ref yylvfqvihxuvazcipakg
    ```
+   This is a hosted deployment command and was not run as part of the audit.
 
 ## Vercel deployment
 
@@ -88,7 +98,7 @@ The RLS test runner refuses non-local hostnames. Never use a production URL or p
 
 `ai-query` streams answers from an OpenAI-compatible chat-completions endpoint. `ai-extract` reloads selected message IDs under the caller's current project access and returns validated task or decision proposals. Each proposal remains a draft until a member reviews and approves it in the interface. Both functions require a user JWT, use the caller-scoped Supabase client and RLS, check workspace AI settings, and share the database hourly limit.
 
-Set `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`, and `APP_BASE_URL` as Supabase Edge Function secrets. `AI_ENDPOINT_URL` must be the complete chat-completions URL and support streaming and JSON response mode. Keep these values in the Supabase secret manager; the browser only needs the public Supabase URL and publishable key. No AI provider credentials are currently configured, so the interface returns a safe unavailable message until the secrets are set.
+Set `AI_API_KEY`, `AI_ENDPOINT_URL`, `AI_MODEL`, `AI_MAX_INPUT_BYTES`, `AI_MAX_OUTPUT_TOKENS`, and `APP_BASE_URL` as Supabase Edge Function secrets. `AI_ENDPOINT_URL` must be the complete chat-completions URL and support streaming and JSON response mode. Keep these values in the Supabase secret manager; the browser only needs the public Supabase URL and publishable key. Missing or invalid AI provider settings cause the interface to show a configuration error.
 
 The Edge Function source can be checked with Deno without starting Docker:
 

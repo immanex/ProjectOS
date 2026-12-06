@@ -2,11 +2,13 @@
 
 ## Overview
 
-ProjectOS is a team project-operating system: a single web application where any team (technical or non-technical) organises projects, communicates in real time, tracks tasks, records decisions, stores files, and queries project knowledge through an AI assistant. The hackathon target is a working, deployable product by **December 4, 2026**.
+ProjectOS is an intelligent operating layer for businesses that connects existing applications, understands authorized operations, preserves sourced organizational knowledge, and enables approved actions. Native projects, messages, tasks, files, and decisions remain supported for Native and Hybrid workspaces.
 
 The stack is React 18 + TypeScript + Vite (frontend), Supabase (Auth, PostgreSQL, Realtime, Storage, Edge Functions), Tailwind CSS, and shadcn/ui. All server-side logic runs in Supabase Edge Functions — there is no separate Node/Express server. The frontend is deployed as a Vite static build on Vercel or Netlify.
 
-The UI/UX is derived from `ProjectOS-MVP.html`: dark background (`#080d18`), persistent left sidebar (`252px`), top breadcrumb bar, and a tabbed project workspace (Overview, Chat, Tasks, Files, Decisions, AI Assistant). These visual and structural patterns are preserved throughout the production build.
+The current interface retains the visual identity of `ProjectOS-MVP.html`. The target experience adds Home, AI Assistant, Projects, Knowledge, Integrations, Activity, Team, and Settings. Native project tabs remain available inside projects. See [`docs/PRODUCT_VISION.md`](../../../docs/PRODUCT_VISION.md) and [`docs/SYSTEM_ARCHITECTURE.md`](../../../docs/SYSTEM_ARCHITECTURE.md) for the authoritative product and target architecture.
+
+**Status note:** This design describes a mix of current MVP behavior and target behavior. The current AI path covers native project records only. Notion page content indexing, broad knowledge retrieval, and general action execution are not implemented. See [`docs/ARCHITECTURE_AUDIT.md`](../../../docs/ARCHITECTURE_AUDIT.md) and [`docs/IMPLEMENTATION_PROGRESS.md`](../../../docs/IMPLEMENTATION_PROGRESS.md) for verified status.
 
 ---
 
@@ -40,7 +42,7 @@ graph TD
 
 The browser holds only the Supabase URL and public anon key. Normal user data requests use the caller's JWT and RLS. Edge Functions authenticate every caller and use a user-scoped Supabase client for ordinary reads and writes. A service-role client is restricted to narrowly scoped operations that require it; each operation revalidates the authenticated user, current workspace membership, project visibility, and payload before using elevated access. No function trusts a client-supplied actor, role, owner, workspace, or project relationship without checking it against the database.
 
-### Edge Function Inventory
+### Current Edge Function Inventory
 
 | Function | Route | Responsibility |
 |---|---|---|
@@ -48,27 +50,27 @@ The browser holds only the Supabase URL and public anon key. Normal user data re
 | ai-extract | POST /ai-extract | Apply the same authorization, AI setting, and rate limit; reload submitted message IDs under project scope; validate proposals and source references before returning them for human review |
 | notion-oauth-start | POST /notion-oauth-start | Verify caller and workspace role; create hashed, expiring, single-use server state bound to user, workspace, and provider; return the authorization URL |
 | notion-oauth-complete | POST /notion-oauth-complete | Verify caller matches stored OAuth state; consume state once; revalidate workspace role; exchange code server-side; encrypt and store credentials |
-| integration-sources | GET /integration-sources | Verify current connection and workspace access; list authorized Notion data sources |
-| integration-sync | POST /integration-sync | Verify connection and project mapping; run selected manual import, refresh, or write-back through the provider registry; persist operation and result |
-| integration-disconnect | POST /integration-disconnect | Revalidate authority; revoke provider token where supported; delete credentials and preserve imported local tasks |
-| upload-file | POST /upload-file | Verify JWT and project access; enforce size and inspect actual bytes; generate path server-side; write to private Storage and persist metadata |
+| notion-data-sources | POST /notion-data-sources | Verify connection and project-admin context; discover Notion data sources and persist normalized catalog metadata |
+| notion-map-source | POST /notion-map-source | Verify provider schema, save the Notion task mapping, and create its explicit project resource grant |
+| notion-sync | POST /notion-sync | Run the configured manual task import/refresh/write-back flow and persist operation state |
+| notion-retry-create | POST /notion-retry-create | Reconcile or retry authorized uncertain task creates |
+| notion-resolve-conflict | POST /notion-resolve-conflict | Apply an authorized conflict resolution |
+| notion-disconnect | POST /notion-disconnect | Revalidate authority, revoke provider token where supported, remove credentials, and preserve imported local tasks |
+| file-upload | POST /file-upload | Verify JWT/project access; inspect actual bytes; generate path server-side; write to private Storage and persist metadata |
+| file-delete | POST /file-delete | Authorize and queue/delete a project file |
+| file-cleanup-retry | POST /file-cleanup-retry | Retry authorized failed storage cleanup |
 | invite-member / accept-invite | POST | Verify actor or authenticated invitee; create or consume an email-bound, workspace-bound, expiring, single-use invitation |
 | audit-log | Internal helper | Write safe audit metadata for sensitive operations; never log credentials, message bodies, or file contents |
-### Integration Registry Architecture
+### Integration Registry Foundation
 
-Requirement 7.1 requires a server-side plugin registry with registration kept separate from the registry core and provider adapters.
+The working tree currently contains a minimal provider-neutral resource contract and registry. Notion's adapter normalizes discovered data-source IDs and schema snapshots. General action execution and other provider adapters are not implemented.
 
 supabase/functions/_shared/integrations/
-  registry.ts          provider-neutral interface and lookup only
-  registration.ts      adapter registration manifest, separate from registry core
-  sync-core.ts         provider-neutral import, reconcile, and outbox workflow
-  notion/
-    index.ts           Notion adapter and API version contract
-    field-map.ts       Notion data-source property mapping
-  future-provider/
-    index.ts           isolated adapter implementing the same interface
+  contracts.ts         resource identity and operation metadata contracts
+  registry.ts          provider-neutral adapter registry
+  notion-adapter.ts    Notion data-source metadata normalizer
 
-registry.ts exposes registerIntegration and getIntegration over a typed IntegrationModule interface. The registration manifest loads provider adapters; sync-core.ts depends only on the interface. A new provider adds one adapter and one registration entry without changing existing adapters or core sync behavior. Credentials and provider calls remain server-side.
+The Notion discovery handler uses this registry to persist resource metadata through an authenticated database RPC. The provider's stable resource ID is scoped by the ProjectOS connection. Credentials and provider calls remain server-side. Add operation executors, schema discovery, or more providers only when their server-side authorization and validation are implemented.
 ---
 
 ## Components and Interfaces

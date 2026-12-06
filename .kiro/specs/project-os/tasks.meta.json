@@ -998,6 +998,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283835138
+      },
+      {
+        "executionId": "268e0689-1e08-4d6d-bf83-b1d1eddced4f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796301275048
+      },
+      {
+        "executionId": "268e0689-1e08-4d6d-bf83-b1d1eddced4f",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796302044748
       }
     ],
     "Document reproducible local setup, required environment variables, migrations, local test commands, and Supabase/Vercel deployment steps.": [
@@ -1022,6 +1032,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283835423
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796298990241
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796299065520
       }
     ],
     "Confirm .kiro artifacts are tracked and no ignore rule excludes them.": [
@@ -1034,6 +1054,11 @@
         "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796298834843
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796298985800
       }
     ],
     "Obtain founder approval before applying the final AGPL-3.0 license or publicly publishing the repository.": [
@@ -1048,6 +1073,16 @@
         "executionId": "8ac4c0fa-30a3-4b47-9c80-02c37a51a53f",
         "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
         "timestamp": 1796283835810
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796299073689
+      },
+      {
+        "executionId": "a0e0dc60-13fc-404c-b5bb-a5e6e9964224",
+        "chatSessionId": "sess_1036b8a8-21e3-4adc-9282-16ee093e61db",
+        "timestamp": 1796299212139
       }
     ]
   }

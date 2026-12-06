@@ -34,9 +34,10 @@ Set these via `supabase secrets set KEY=VALUE` or via the Supabase Dashboard →
 
 | Variable | Description |
 |---|---|
-| `AI_API_KEY` | AI provider API key |
-| `AI_ENDPOINT_URL` | AI provider endpoint |
-| `AI_MODEL` | Model identifier |
+| `AI_API_KEY` | AI provider API key; for Microsoft Foundry/Azure OpenAI v1, sent in the `api-key` header |
+| `AI_ENDPOINT_URL` | Full Chat Completions URL, such as `https://RESOURCE.openai.azure.com/openai/v1/chat/completions` |
+| `AI_MODEL` | Model deployment name (for example, `gpt-5.4-mini`) |
+| `AI_REASONING_EFFORT` | Optional reasoning effort: `none`, `low`, `medium`, `high`, or `xhigh`; defaults to `medium` for GPT-5.4 deployments |
 | `AI_MAX_INPUT_BYTES` | Input size limit (e.g., `32768`) |
 | `AI_MAX_OUTPUT_TOKENS` | Output token limit (e.g., `2048`) |
 | `FILE_UPLOAD_MAX_BYTES` | File upload limit (e.g., `10485760` for 10 MiB) |
@@ -83,12 +84,16 @@ Supabase is deprecating the legacy `anon` and `service_role` JWT-based keys in e
 
 2. Review each file in `supabase/migrations/` before applying. Confirm there are no destructive operations (`DROP TABLE`, `DROP COLUMN`, `TRUNCATE`) without approval.
 
-3. Apply migrations to the production database using one of:
-   - **Supabase CLI** (requires CLI linked to the production project):
-     ```bash
-     supabase db push
-     ```
-   - **Supabase Dashboard** SQL editor — paste each migration file in order.
+3. Confirm the intended production project ref in the Supabase Dashboard. With the current Supabase CLI v3, preview the exact target and pending migrations first:
+   ```powershell
+   $env:PROJECTOS_PROD_REF = "<reviewed production project ref>"
+   npx supabase db push --dry-run --remote=$env:PROJECTOS_PROD_REF
+   ```
+   Review the CLI's target line and every migration. Only after the owner has authorized a production change, apply with:
+   ```powershell
+   npx supabase db push --remote=$env:PROJECTOS_PROD_REF
+   ```
+   The dry run is read-only; the second command applies pending migrations. Do not use an unqualified `db push` or rely on whichever project happens to be linked. See the [Supabase CLI reference](https://supabase.com/docs/reference/cli/supabase-db-push).
 
 4. Verify migrations applied: Dashboard → Database → Migrations — confirm each migration appears with the correct timestamp.
 
@@ -98,23 +103,25 @@ Supabase is deprecating the legacy `anon` and `service_role` JWT-based keys in e
 
 ## 4. Edge Function deployment
 
-```bash
-# Link the CLI to the production project (run once per machine)
-supabase link --project-ref YOUR_PROJECT_REF
+```powershell
+# Examples only. Set this to the reviewed production ref after owner approval.
+$env:PROJECTOS_PROD_REF = "<reviewed production project ref>"
+npx supabase functions deploy --project-ref $env:PROJECTOS_PROD_REF
 
-# Deploy all Edge Functions at once
-supabase functions deploy
-
-# Or deploy individually
-supabase functions deploy ai-query
-supabase functions deploy ai-extract
-supabase functions deploy ai-extract-review
-supabase functions deploy file-upload
-supabase functions deploy file-delete
-supabase functions deploy file-cleanup-retry
-supabase functions deploy notion-oauth-start
-supabase functions deploy notion-oauth-complete
-supabase functions deploy notion-sync
+# Or deploy one of the current functions explicitly.
+npx supabase functions deploy ai-query --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy ai-extract --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy file-cleanup-retry --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy file-delete --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy file-upload --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-data-sources --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-disconnect --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-map-source --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-oauth-complete --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-oauth-start --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-resolve-conflict --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-retry-create --project-ref $env:PROJECTOS_PROD_REF
+npx supabase functions deploy notion-sync --project-ref $env:PROJECTOS_PROD_REF
 ```
 
 After deploying, confirm each function appears in Dashboard → Edge Functions and shows no deployment errors.
@@ -156,7 +163,7 @@ Work through each item after every production deployment.
 |---|---|
 | **Frontend** | Vercel → Deployments → select the previous deployment → Promote to Production |
 | **Database** | Apply a rollback migration file with explicit written approval. **Never run `supabase db reset` on a non-disposable database.** |
-| **Edge Functions** | Redeploy the previous function bundle: `supabase functions deploy FUNCTION_NAME` from the prior commit |
+| **Edge Functions** | Redeploy the previous function bundle from the prior commit using `npx supabase functions deploy FUNCTION_NAME --project-ref $env:PROJECTOS_PROD_REF` |
 
 ---
 
@@ -172,4 +179,4 @@ The following actions may not be taken without explicit written authorization fr
 
 ---
 
-*Last updated: December 2024*
+*Last updated: December 4, 2026*
