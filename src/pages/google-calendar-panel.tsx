@@ -1,20 +1,31 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ExternalLink, LoaderCircle, RefreshCw, Unplug } from "lucide-react";
+import { CalendarDays, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "@/auth/auth-context";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useWorkspace } from "@/workspaces/workspace-context";
+import { GoogleCalendarLogo } from "@/components/brand/app-logos";
+import { Button } from "@/components/ui/button";
+import { List, Section } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
+import { Status } from "@/components/ui/status";
+import { AppTile, ItemRow, type AccountControls } from "@/integrations/app-view";
+import { CalendarAgenda } from "@/integrations/calendar-view";
+import { calendarAccessText, problemText } from "@/integrations/integrations-model";
+import { AccessLabel } from "@/knowledge/access-label";
+import { describeAccess, sourceAccess } from "@/knowledge/knowledge-model";
 
 type Connection = { id: string; account_name: string | null; owner_user_id: string | null; status: string; connection_scope: string };
 type CalendarResource = { id: string; connection_id: string; display_name: string; provider_resource_id: string; status: string; schema_snapshot: { access_role?: string; primary?: boolean; time_zone?: string | null } };
 type Grant = { id: string; resource_id: string; audience: "workspace" | "project"; project_id: string | null };
 type CalendarEvent = { id: string; summary: string; description: string | null; location: string | null; start: string | null; end: string | null; url: string | null; status: string };
 
-const buttonClass = "inline-flex items-center gap-2 rounded-lg bg-[#7868f9] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50";
-const selectClass = "rounded-lg border border-[#35445c] bg-[#0d1523] px-3 py-2 text-xs text-[#dce4f5]";
-
-export function GoogleCalendarPanel() {
-  const { workspaceId, projects, role } = useWorkspace();
+export function GoogleCalendarPanel({ accountControls }: { accountControls?: AccountControls } = {}) {
+  const { workspace, workspaceId, projects, role } = useWorkspace();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [connectionId, setConnectionId] = useState("");
@@ -176,26 +187,180 @@ export function GoogleCalendarPanel() {
     finally { setBusy(""); }
   }
 
-  return <section className="mb-6 overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27344a] px-5 py-4"><div className="flex items-center gap-3"><CalendarDays className="text-[#a99fff]" size={18} /><div><h2 className="text-sm font-bold text-white">Google Calendar</h2><p className="mt-1 text-xs text-[#8190a9]">Connect your calendars, choose who may read each calendar, and check meetings and availability.</p></div></div><button className={buttonClass} disabled={!workspaceId || Boolean(busy)} onClick={() => void connect()} type="button">{busy === "connect" ? <LoaderCircle className="animate-spin" size={15} /> : <CalendarDays size={15} />}Connect Google Calendar</button></header>
-    <div className="space-y-4 p-5">
-      {connectionsQuery.isError && <p className="text-xs text-[#ffb9c6]">Connections could not load.</p>}
-      {connections.length > 0 && <div className="flex flex-wrap items-end gap-3"><label className="text-xs font-semibold text-[#c6d1e5]">Calendar account<select className={`mt-2 block ${selectClass}`} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); }} value={effectiveConnectionId}>{connections.map((item) => <option key={item.id} value={item.id}>{item.account_name ?? "Google account"} · {item.connection_scope}</option>)}</select></label>{canDiscover && <button className={buttonClass} disabled={Boolean(busy)} onClick={() => void discover()} type="button">{busy === "discover" ? <LoaderCircle className="animate-spin" size={15} /> : <RefreshCw size={15} />}Find calendars</button>}{canDiscover && <button className="inline-flex items-center gap-2 rounded-lg border border-[#4b3644] px-3 py-2.5 text-xs text-[#f1c1cc]" disabled={Boolean(busy)} onClick={() => void disconnect()} type="button"><Unplug size={14} />Disconnect</button>}</div>}
-      {connections.length === 0 && <p className="text-xs text-[#9aaac5]">No Google Calendar account connected yet. Calendar access starts private.</p>}
-      {calendarsQuery.isError && <p className="text-xs text-[#ffb9c6]">Calendars could not load.</p>}
-      {effectiveConnectionId && calendars.length === 0 && <p className="text-xs text-[#9aaac5]">No calendars discovered yet. The connection owner can choose Find calendars.</p>}
-      {calendars.map((calendar) => {
-        const calendarGrants = (grantsQuery.data ?? []).filter((grant) => grant.resource_id === calendar.id);
-        const canManage = calendar.connection_id === selectedConnection?.id
-          && (selectedConnection?.connection_scope === "personal" && selectedConnection.owner_user_id === user?.id
-            || selectedConnection?.connection_scope === "shared" && (role === "owner" || role === "admin"));
-        return <div className="rounded-lg border border-[#34435d] bg-[#0f1726] p-4" key={calendar.id}><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-semibold text-white">{calendar.display_name}{calendar.schema_snapshot.primary ? " · primary" : ""}</p><p className="mt-1 text-xs text-[#9aaac5]">{calendar.schema_snapshot.access_role ?? "read access"} · {calendar.schema_snapshot.time_zone ?? "calendar timezone"}</p></div><button className="rounded-lg border border-[#35445c] px-3 py-2 text-xs text-[#dce4f5]" onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); }} type="button">{selectedCalendar?.id === calendar.id ? "Selected" : "View calendar"}</button></div>
-          {canManage && <div className="mt-3 flex flex-wrap items-center gap-2"><select aria-label={`Share ${calendar.display_name}`} className={selectClass} onChange={(event) => setAudienceSelection((current) => ({ ...current, [calendar.id]: event.target.value }))} value={audienceSelection[calendar.id] ?? ""}><option value="">Choose an audience to share</option><option value="workspace">Everyone in workspace</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={`project:${project.id}`}>Project: {project.name}</option>)}</select><button className="rounded-lg border border-[#544b8b] px-3 py-2 text-xs font-semibold text-[#d9d1ff] disabled:opacity-50" disabled={!audienceSelection[calendar.id] || Boolean(busy)} onClick={() => void share(calendar)} type="button">Share read access</button></div>}
-          {calendarGrants.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{calendarGrants.map((grant) => <span className="inline-flex items-center gap-2 rounded-full bg-[#263348] px-2.5 py-1 text-xs text-[#dce4f5]" key={grant.id}>{grant.audience === "workspace" ? "Workspace" : projects.find((project) => project.id === grant.project_id)?.name ?? "Project"}{canManage && <button aria-label="Revoke calendar share" className="text-[#ffb9c6]" onClick={() => void revoke(grant)} type="button">×</button>}</span>)}</div>}
-        </div>;
-      })}
-      {selectedCalendar && <div className="rounded-lg border border-[#544b8b] bg-[#1e1d39] p-4"><h3 className="text-sm font-bold text-white">{selectedCalendar.display_name}</h3><p className="mt-1 text-xs text-[#aaa6c6]">Read-only view of the next 30 days. Event changes require a separate confirmed action.</p><div className="mt-3 flex flex-wrap gap-2"><button className={buttonClass} disabled={Boolean(busy)} onClick={() => void loadEvents()} type="button">{busy === "events" ? <LoaderCircle className="animate-spin" size={14} /> : <CalendarDays size={14} />}Show upcoming events</button><button className="rounded-lg border border-[#544b8b] px-3 py-2 text-xs font-semibold text-[#d9d1ff] disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void checkAvailability()} type="button">Check next 7 days' availability</button></div>{busyTimes && <p className="mt-3 text-xs text-[#d1c9f2]">{busyTimes.length} busy periods in the next 7 days.</p>}<div className="mt-3 space-y-2">{events.map((event) => <article className="rounded-lg border border-[#403d66] bg-[#242344] p-3" key={event.id}><p className="text-xs font-bold text-white">{event.summary}</p><p className="mt-1 text-xs text-[#aaa6c6]">{event.start ? new Date(event.start).toLocaleString() : "Time unavailable"}{event.end ? ` – ${new Date(event.end).toLocaleString()}` : ""}{event.location ? ` · ${event.location}` : ""}</p>{event.description && <p className="mt-1 whitespace-pre-wrap text-xs text-[#b8b4d7]">{event.description}</p>}{event.url && <a className="mt-2 inline-flex items-center gap-1 text-xs text-[#c6bfff]" href={event.url} rel="noreferrer" target="_blank">Open in Google Calendar <ExternalLink size={12} /></a>}</article>)}</div>{nextPageToken && <button className="mt-3 text-xs font-bold text-[#c6bfff] underline" disabled={Boolean(busy)} onClick={() => void loadEvents(true)} type="button">Load more events</button>}</div>}
-      {notice && <p className="text-xs text-[#a9e4d1]" role="status">{notice}</p>}{error && <p className="text-xs text-[#ffb9c6]" role="alert">{error}</p>}
+  const workspaceName = workspace?.name ?? "this workspace";
+  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? null;
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The messages above are written for people, but a code can still come back from Google Calendar's function.
+  const shownError = /^[a-z0-9_]+$/i.test(error) ? problemText(error, "Google Calendar didn't respond. Try again in a moment.") : error;
+  const connectButton = (another: boolean) => (
+    <Button disabled={!workspaceId || Boolean(busy)} loading={busy === "connect"} onClick={() => void connect()} size={another ? "sm" : "md"} variant={another ? "outline" : "primary"}>
+      {another && busy !== "connect" && <Plus aria-hidden="true" />}
+      {another ? "Connect another account" : "Connect Google Calendar"}
+    </Button>
+  );
+
+  return (
+    <div className="space-y-12">
+      {(notice || error) && (
+        <div className="space-y-3">
+          {notice && <Notice onDismiss={() => setNotice("")} tone="success">{notice}</Notice>}
+          {error && <Notice onDismiss={() => setError("")} tone="danger">{shownError}</Notice>}
+        </div>
+      )}
+
+      <Section
+        action={connections.length > 0 ? connectButton(true) : undefined}
+        description="Calendars stay private until you share one. The assistant reads events from Google when someone asks, and keeps nothing."
+        title="Account"
+      >
+        {connectionsQuery.isError ? (
+          <ErrorState onRetry={() => void connectionsQuery.refetch()} retrying={connectionsQuery.isFetching} title="Your calendar accounts didn't load" />
+        ) : connectionsQuery.isLoading ? (
+          <SkeletonList label="Loading accounts" rows={1} />
+        ) : connections.length === 0 ? (
+          <EmptyState action={connectButton(false)} icon={<GoogleCalendarLogo />} title="Connect your Google Calendar">
+            Google asks you to let ProjectOS use your calendars. Nothing is shared with your team until you choose it here.
+          </EmptyState>
+        ) : (
+          <>
+            {connections.length > 1 && (
+              <Field className="mb-3 max-w-sm" label="Account">
+                {(control) => (
+                  <Select {...control} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); }} value={effectiveConnectionId}>
+                    {connections.map((item) => <option key={item.id} value={item.id}>{item.account_name ?? "Google account"}</option>)}
+                  </Select>
+                )}
+              </Field>
+            )}
+            {selectedConnection && (
+              <List>
+                <ItemRow
+                  actions={(
+                    <>
+                      {accountControls?.(selectedConnection.id)}
+                      {canDiscover && <Button disabled={Boolean(busy)} loading={busy === "disconnect"} onClick={() => void disconnect()} size="sm" variant="ghost">Disconnect</Button>}
+                    </>
+                  )}
+                  meta={(
+                    <>
+                      <Status tone="success">Connected</Status>
+                      <span>{canDiscover ? "Connected by you" : selectedConnection.connection_scope === "shared" ? "Managed by workspace admins" : "Connected by a teammate"}</span>
+                    </>
+                  )}
+                  tile={<AppTile app="google-calendar" size="sm" />}
+                  title={selectedConnection.account_name ?? "Google account"}
+                />
+              </List>
+            )}
+          </>
+        )}
+      </Section>
+
+      {selectedConnection && (
+        <Section
+          action={canDiscover ? (
+            <Button disabled={Boolean(busy)} loading={busy === "discover"} onClick={() => void discover()} size="sm" variant="outline">
+              {busy !== "discover" && <RefreshCw aria-hidden="true" />}
+              {calendars.length > 0 ? "Find calendars again" : "Find calendars"}
+            </Button>
+          ) : undefined}
+          description="Share a calendar so people can ask the assistant about its events. Sharing lets them see events, not change them."
+          title="Calendars"
+        >
+          {calendarsQuery.isError ? (
+            <ErrorState onRetry={() => void calendarsQuery.refetch()} retrying={calendarsQuery.isFetching} title="The calendars didn't load" />
+          ) : calendarsQuery.isLoading ? (
+            <SkeletonList label="Loading calendars" rows={2} />
+          ) : calendars.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-13 text-muted-foreground sm:px-5">
+              {canDiscover ? "Choose Find calendars to list the calendars in this account." : "The person who connected this account hasn't listed its calendars yet."}
+            </p>
+          ) : (
+            <List>
+              {calendars.map((calendar) => {
+                const calendarGrants = (grantsQuery.data ?? []).filter((grant) => grant.resource_id === calendar.id);
+                const canManage = calendar.connection_id === selectedConnection?.id
+                  && (selectedConnection?.connection_scope === "personal" && selectedConnection.owner_user_id === user?.id
+                    || selectedConnection?.connection_scope === "shared" && (role === "owner" || role === "admin"));
+                const access = sourceAccess({ manages: canManage, personalToYou: selectedConnection.connection_scope === "personal" && canDiscover, grants: calendarGrants });
+                const zone = calendar.schema_snapshot.time_zone;
+                const viewing = selectedCalendar?.id === calendar.id;
+                return (
+                  <ItemRow
+                    actions={(
+                      <>
+                        <Button aria-current={viewing ? "true" : undefined} onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); }} size="sm" variant={viewing ? "secondary" : "outline"}>
+                          {viewing ? "Viewing" : "View events"}
+                        </Button>
+                        {canManage && calendarGrants.length > 0 && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button aria-label={`More for ${calendar.display_name}`} disabled={Boolean(busy)} size="icon-sm" variant="ghost"><MoreHorizontal aria-hidden="true" /></Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent>
+                              {calendarGrants.map((grant) => (
+                                <DropdownMenuItem key={grant.id} onSelect={() => void revoke(grant)}>
+                                  {grant.audience === "workspace" ? `Stop sharing with everyone in ${workspaceName}` : `Stop sharing with ${projectName(grant.project_id ?? "") ?? "the project"}`}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </>
+                    )}
+                    key={calendar.id}
+                    meta={(
+                      <>
+                        {calendar.schema_snapshot.primary && <span>Main calendar</span>}
+                        {canDiscover && <span>{calendarAccessText(calendar.schema_snapshot.access_role)}</span>}
+                        <AccessLabel access={access} label={describeAccess(access, workspaceName, projectName)} />
+                        {zone && zone !== deviceZone && <span>{zone.replaceAll("_", " ")} time</span>}
+                      </>
+                    )}
+                    tile={<AppTile icon={<CalendarDays />} size="sm" />}
+                    title={calendar.display_name}
+                  >
+                    {canManage && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Select
+                          aria-label={`Share ${calendar.display_name} with`}
+                          containerClassName="w-auto min-w-0 max-w-full max-sm:flex-1"
+                          controlSize="sm"
+                          onChange={(event) => setAudienceSelection((current) => ({ ...current, [calendar.id]: event.target.value }))}
+                          value={audienceSelection[calendar.id] ?? ""}
+                        >
+                          <option value="">Share with…</option>
+                          <option value="workspace">Everyone in {workspaceName}</option>
+                          <optgroup label="A project">
+                            {projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={`project:${project.id}`}>{project.name}</option>)}
+                          </optgroup>
+                        </Select>
+                        <Button disabled={!audienceSelection[calendar.id] || Boolean(busy)} loading={busy === calendar.id} onClick={() => void share(calendar)} size="sm" variant="outline">Share</Button>
+                      </div>
+                    )}
+                  </ItemRow>
+                );
+              })}
+            </List>
+          )}
+        </Section>
+      )}
+
+      {selectedCalendar && (
+        <Section description="The next 30 days, read from Google Calendar when you ask." id="calendar-events" title={selectedCalendar.display_name}>
+          <CalendarAgenda
+            busy={busy}
+            busyTimes={busyTimes}
+            events={events}
+            failed={Boolean(error)}
+            hasMore={Boolean(nextPageToken)}
+            key={selectedCalendar.id}
+            onCheckBusy={() => void checkAvailability()}
+            onLoadEvents={() => void loadEvents()}
+            onMoreEvents={() => void loadEvents(true)}
+          />
+        </Section>
+      )}
     </div>
-  </section>;
+  );
 }

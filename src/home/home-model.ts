@@ -103,7 +103,7 @@ export function buildAttention({ actions, tasks, problems, userId, canManage, pr
       status: "Needs reconnecting",
       detail: null,
       label: "Reconnect",
-      to: "/integrations",
+      to: app ? `/integrations?app=${app.id}` : "/integrations",
     });
   }
 
@@ -119,7 +119,7 @@ export function buildAttention({ actions, tasks, problems, userId, canManage, pr
       status: "Changed in Notion and ProjectOS",
       detail: projectName(task.project_id),
       label: "Resolve",
-      to: "/integrations",
+      to: "/integrations?app=notion#sync-conflicts",
     });
   } else if (conflicts.length > 1) {
     items.push({
@@ -130,7 +130,7 @@ export function buildAttention({ actions, tasks, problems, userId, canManage, pr
       status: "Choose which version of each to keep",
       detail: null,
       label: "Resolve",
-      to: "/integrations",
+      to: "/integrations?app=notion#sync-conflicts",
     });
   }
 
@@ -145,7 +145,7 @@ export function buildAttention({ actions, tasks, problems, userId, canManage, pr
       status: `Couldn't be read from ${app?.name ?? "its app"}`,
       detail: "Answers can't use it yet",
       label: "Fix",
-      to: "/integrations",
+      to: app ? `/integrations?app=${app.id}` : "/integrations",
     });
   }
 

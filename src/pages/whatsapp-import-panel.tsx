@@ -1,7 +1,20 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, LoaderCircle, Trash2, Upload } from "lucide-react";
+import { MessagesSquare, Trash2, Upload } from "lucide-react";
 import { useAuth } from "@/auth/auth-context";
+import { Button } from "@/components/ui/button";
+import { Card, List, Section } from "@/components/ui/card";
+import { confirmAction } from "@/components/ui/confirm";
+import { Field } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { ErrorState, LoadingLine, SkeletonList } from "@/components/ui/states";
+import { TimeAgo } from "@/components/ui/time-ago";
+import { Tooltip } from "@/components/ui/tooltip";
+import { AppTile, ItemRow } from "@/integrations/app-view";
+import { AccessLabel } from "@/knowledge/access-label";
+import { chatAccess, describeAccess } from "@/knowledge/knowledge-model";
+import { count, fullDate } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { parseWhatsAppExport, sha256Text, type WhatsAppDateOrder, type WhatsAppExportMessage } from "@/lib/whatsapp-export";
 import { useWorkspace } from "@/workspaces/workspace-context";
@@ -17,10 +30,14 @@ type ImportedChat = {
 };
 type PreparedExport = { messages: WhatsAppExportMessage[]; sha256: string };
 
-const inputClass = "mt-2 w-full rounded-lg border border-[#35445c] bg-[#0d1523] px-3 py-2.5 text-sm text-[#e6edfc]";
+const steps = [
+  "In WhatsApp, open the chat and choose Export chat.",
+  "Choose Without media, then save the .txt file it makes.",
+  "Choose that file here, and who can ask about it.",
+];
 
 export function WhatsAppImportPanel() {
-  const { workspaceId, projects } = useWorkspace();
+  const { workspace, workspaceId, projects } = useWorkspace();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
@@ -35,6 +52,9 @@ export function WhatsAppImportPanel() {
   const [progress, setProgress] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  // A problem with the chosen file is shown beside it, apart from problems importing or changing a chat.
+  const [fileError, setFileError] = useState("");
+  const [working, setWorking] = useState("");
 
   const chatsQuery = useQuery({
     queryKey: ["whatsapp-imports", workspaceId],
@@ -53,14 +73,14 @@ export function WhatsAppImportPanel() {
     let cancelled = false;
     const prepare = async () => {
       try {
-        if (!file.name.toLowerCase().endsWith(".txt")) throw new Error("Select the .txt file from a WhatsApp chat export without media.");
-        if (file.size > 5_000_000) throw new Error("The export is larger than 5 MB.");
+        if (!file.name.toLowerCase().endsWith(".txt")) throw new Error("Choose the .txt file WhatsApp made when you exported the chat without media.");
+        if (file.size > 5_000_000) throw new Error("That file is bigger than 5 MB, the most ProjectOS can import at once.");
         const raw = await file.text();
         const messages = parseWhatsAppExport(raw, dateOrder);
         const sha256 = await sha256Text(raw);
         if (!cancelled) setPrepared({ messages, sha256 });
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "The export could not be read.");
+        if (!cancelled) setFileError(cause instanceof Error ? cause.message : "The file couldn't be read.");
       } finally {
         if (!cancelled) setPreparing(false);
       }
@@ -86,9 +106,9 @@ export function WhatsAppImportPanel() {
         p_audience: audience,
         p_expected_messages: prepared.messages.length,
       });
-      if (startError || !started || typeof started.import_id !== "string") throw new Error("The chat import could not start. Check your workspace access and try again.");
+      if (startError || !started || typeof started.import_id !== "string") throw new Error("Couldn't start the import. Check you're still a member of this workspace, then try again.");
       if (started.already_imported === true) {
-        setNotice("This exact chat export is already imported. Its existing access settings were kept.");
+        setNotice("This chat has already been imported, so nothing changed. Who can ask about it stays the same.");
         return;
       }
       for (let start = 0; start < prepared.messages.length; start += 100) {
@@ -96,20 +116,20 @@ export function WhatsAppImportPanel() {
           p_import_id: started.import_id,
           p_messages: prepared.messages.slice(start, start + 100),
         });
-        if (batchError) throw new Error(`The import paused after ${start} messages. Choose the same file to resume it.`);
+        if (batchError) throw new Error(`The import stopped after ${count(start, "message")}. Choose the same file again to pick up where it stopped.`);
         setProgress(Math.min(start + 100, prepared.messages.length));
       }
-      const { data: count, error: finishError } = await client.rpc("finish_whatsapp_import", {
+      const { data: saved, error: finishError } = await client.rpc("finish_whatsapp_import", {
         p_import_id: started.import_id,
       });
-      if (finishError || count !== prepared.messages.length) throw new Error("The import did not finish. Choose the same file to resume it.");
-      setNotice(`${count} messages imported. They can now be cited in authorized AI answers.`);
+      if (finishError || saved !== prepared.messages.length) throw new Error("The import didn't finish. Choose the same file again to pick up where it stopped.");
+      setNotice(`Imported ${count(saved, "message")}. The assistant can use them when the people you chose ask.`);
       setFile(null);
       setTitle("");
       setFileInputKey((value) => value + 1);
       await queryClient.invalidateQueries({ queryKey: ["whatsapp-imports", workspaceId] });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The chat import failed.");
+      setError(cause instanceof Error ? cause.message : "The import didn't work. Try again.");
     } finally {
       setBusy(false);
     }
@@ -119,64 +139,218 @@ export function WhatsAppImportPanel() {
     const nextAudience = selected.startsWith("project:") ? "project" : selected;
     const nextProjectId = selected.startsWith("project:") ? selected.slice(8) : null;
     setError("");
+    setWorking(chat.id);
     const { error: changeError } = await getSupabaseClient().rpc("set_whatsapp_import_audience", {
       p_import_id: chat.id,
       p_audience: nextAudience,
       p_project_id: nextProjectId,
     });
-    if (changeError) setError("Chat access could not be changed. Check that you still own this import and can access the project.");
+    if (changeError) setError("Couldn't change who can ask about the chat. Check you can still open the project, then try again.");
     else {
-      setNotice("Chat access updated. Earlier saved AI answers were invalidated.");
+      setNotice("Changed who can ask about the chat. Saved answers that used it have been cleared.");
       await queryClient.invalidateQueries({ queryKey: ["whatsapp-imports", workspaceId] });
     }
+    setWorking("");
   }
 
   async function removeChat(chat: ImportedChat) {
-    if (!window.confirm(`Remove “${chat.title}” and its imported messages from ProjectOS?`)) return;
+    if (!(await confirmAction({
+      title: "Remove this chat from ProjectOS?",
+      description: "ProjectOS deletes the messages it imported, and nobody can ask about them any more. Nothing changes in WhatsApp.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    }))) return;
     setError("");
+    setWorking(chat.id);
     const { error: removeError } = await getSupabaseClient().rpc("remove_whatsapp_import", {
       p_import_id: chat.id,
     });
-    if (removeError) setError("The chat could not be removed. Check your access and try again.");
+    if (removeError) setError("Couldn't remove the chat. Try again.");
     else {
-      setNotice("Imported chat removed. Its messages can no longer be retrieved by the AI.");
+      setNotice("Removed the chat, and deleted the messages ProjectOS imported.");
       await queryClient.invalidateQueries({ queryKey: ["whatsapp-imports", workspaceId] });
     }
+    setWorking("");
   }
 
+  const workspaceName = workspace?.name ?? "this workspace";
+  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? null;
+  const activeProjects = projects.filter((project) => project.status === "active");
+  const total = prepared?.messages.length ?? 0;
+  const first = prepared?.messages[0];
+  const last = prepared?.messages.at(-1);
+  const audienceHint = audience === "private"
+    ? "Only you can ask about it. You can share it later."
+    : audience === "workspace"
+      ? `Everyone in ${workspaceName} can ask about every message in the chat.`
+      : "Everyone in the project can ask about every message in the chat.";
+
   return (
-    <section className="mb-6 overflow-hidden rounded-xl border border-[#26344a] bg-[#121a29]">
-      <header className="border-b border-[#27344a] px-5 py-4">
-        <div className="flex items-center gap-3"><BookOpen className="text-[#8bd8c7]" size={18} /><div><h2 className="text-sm font-bold text-white">WhatsApp chat exports</h2><p className="mt-1 text-xs text-[#8190a9]">Import an authorized .txt chat export. This is a one-time copy, not a live WhatsApp connection.</p></div></div>
-      </header>
-      <div className="space-y-4 p-5">
-        <p className="text-xs leading-5 text-[#aab7cf]">In WhatsApp, open the chat, choose Export chat, and select Without media. Import only conversations you are allowed to share. ProjectOS records the sender and time of each message; imported content is treated as unverified source material.</p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-semibold text-[#c6d1e5]">Chat export (.txt)<input accept=".txt,text/plain" className={inputClass} key={fileInputKey} onChange={(event) => { const chosen = event.target.files?.[0] ?? null; setFile(chosen); setPrepared(null); setPreparing(Boolean(chosen)); setError(""); if (chosen) setTitle(chosen.name.replace(/\.txt$/iu, "").replace(/^_chat$/iu, "WhatsApp chat")); }} type="file" /></label>
-          <label className="text-xs font-semibold text-[#c6d1e5]">Chat name<input className={inputClass} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Client project discussion" value={title} /></label>
-          <label className="text-xs font-semibold text-[#c6d1e5]">Date format in the export<select className={inputClass} onChange={(event) => { setDateOrder(event.target.value as WhatsAppDateOrder); setPrepared(null); setPreparing(Boolean(file)); setError(""); }} value={dateOrder}><option value="day-first">Day / month / year</option><option value="month-first">Month / day / year</option></select></label>
-          <label className="text-xs font-semibold text-[#c6d1e5]">Who can ask about this chat?<select className={inputClass} onChange={(event) => { setAudience(event.target.value as typeof audience); setProjectId(""); }} value={audience}><option value="private">Only me</option><option value="project">A project</option><option value="workspace">Everyone in this workspace</option></select></label>
-          {audience === "project" && <label className="text-xs font-semibold text-[#c6d1e5]">Project<select className={inputClass} onChange={(event) => setProjectId(event.target.value)} value={projectId}><option value="">Choose a project</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>}
+    <div className="space-y-12">
+      {(notice || error) && (
+        <div className="space-y-3">
+          {notice && <Notice onDismiss={() => setNotice("")} tone="success">{notice}</Notice>}
+          {error && <Notice onDismiss={() => setError("")} tone="danger">{error}</Notice>}
         </div>
-        {preparing && <p className="text-xs text-[#9aaac5]" role="status">Reading export…</p>}
-        {prepared && <p className="text-xs text-[#a9e4d1]" role="status">Ready: {prepared.messages.length} messages · {new Date(prepared.messages[0].sent_at).toLocaleString()} to {new Date(prepared.messages.at(-1)!.sent_at).toLocaleString()}. Times are read in this device’s timezone.</p>}
-        {audience !== "private" && <p className="text-xs text-[#e6dba5]">The selected audience will be able to ask the AI about every imported message in this chat.</p>}
-        <button className="inline-flex items-center gap-2 rounded-lg bg-[#7868f9] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50" disabled={!prepared || !title.trim() || audience === "project" && !projectId || busy} onClick={() => void importChat()} type="button">{busy ? <LoaderCircle className="animate-spin" size={15} /> : <Upload size={15} />}{busy ? `Importing ${progress} of ${prepared?.messages.length ?? 0}…` : "Import chat for AI"}</button>
-        {notice && <p className="text-xs text-[#a9e4d1]" role="status">{notice}</p>}
-        {error && <p className="text-xs text-[#ffb9c6]" role="alert">{error}</p>}
-      </div>
-      <div className="border-t border-[#27344a] px-5 py-4">
-        <h3 className="text-xs font-bold text-[#dce4f5]">Imported chats</h3>
-        {chatsQuery.isLoading && <p className="mt-3 text-xs text-[#9aaac5]">Loading chats…</p>}
-        {chatsQuery.isError && <p className="mt-3 text-xs text-[#ffb9c6]">Chats could not load. <button className="underline" onClick={() => void chatsQuery.refetch()} type="button">Retry</button></p>}
-        {chatsQuery.isSuccess && chatsQuery.data.length === 0 && <p className="mt-3 text-xs text-[#9aaac5]">No chat exports imported yet.</p>}
-        <div className="mt-3 divide-y divide-[#263246]">
-          {chatsQuery.data?.map((chat) => <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={chat.id}>
-            <div><p className="text-sm font-semibold text-white">{chat.title}</p><p className="mt-1 text-xs text-[#8c9ab2]">{chat.message_count} messages · {chat.audience === "project" ? projects.find((project) => project.id === chat.project_id)?.name ?? "Project" : chat.audience === "workspace" ? "Workspace" : "Only owner"}{chat.imported_at ? ` · imported ${new Date(chat.imported_at).toLocaleDateString()}` : ""}</p></div>
-            {chat.owner_user_id === user?.id && <div className="flex flex-wrap items-center gap-2"><select aria-label={`Access for ${chat.title}`} className="rounded-lg border border-[#35445c] bg-[#0d1523] px-2 py-2 text-xs text-[#dce4f5]" onChange={(event) => void changeAudience(chat, event.target.value)} value={chat.audience === "project" ? `project:${chat.project_id}` : chat.audience}><option value="private">Only me</option><option value="workspace">Workspace</option>{projects.filter((project) => project.status === "active").map((project) => <option key={project.id} value={`project:${project.id}`}>Project: {project.name}</option>)}</select><button aria-label={`Remove ${chat.title}`} className="rounded-lg border border-[#4b3644] p-2 text-[#f1c1cc]" onClick={() => void removeChat(chat)} type="button"><Trash2 size={14} /></button></div>}
-          </div>)}
-        </div>
-      </div>
-    </section>
+      )}
+
+      <Section description="A one-time copy of a chat you've exported from WhatsApp. It isn't kept in sync." title="Import a chat">
+        <ol className="grid gap-4 sm:grid-cols-3">
+          {steps.map((step, index) => (
+            <li className="flex gap-3" key={step}>
+              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">{index + 1}</span>
+              <p className="pt-0.5 text-13 text-pretty text-muted-foreground">{step}</p>
+            </li>
+          ))}
+        </ol>
+
+        <Card className="mt-6 p-5 sm:p-6">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field
+              error={fileError || null}
+              hint={fileError ? undefined : "The .txt file, up to 5 MB."}
+              label="Chat export"
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  accept=".txt,text/plain"
+                  className="cursor-pointer py-1.5 pl-1.5 text-13 text-muted-foreground file:mr-3 file:h-full file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:text-13 file:font-medium file:text-foreground"
+                  key={fileInputKey}
+                  onChange={(event) => {
+                    const chosen = event.target.files?.[0] ?? null;
+                    setFile(chosen); setPrepared(null); setPreparing(Boolean(chosen)); setError(""); setFileError("");
+                    if (chosen) setTitle(chosen.name.replace(/\.txt$/iu, "").replace(/^_chat$/iu, "WhatsApp chat"));
+                  }}
+                  type="file"
+                />
+              )}
+            </Field>
+            <Field label="Chat name">
+              {(control) => <Input {...control} maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder="Client project discussion" value={title} />}
+            </Field>
+            <Field hint="How dates are written in the file. Times are read in this device's time zone." label="Date format">
+              {(control) => (
+                <Select
+                  {...control}
+                  onChange={(event) => { setDateOrder(event.target.value as WhatsAppDateOrder); setPrepared(null); setPreparing(Boolean(file)); setError(""); setFileError(""); }}
+                  value={dateOrder}
+                >
+                  <option value="day-first">Day / month / year</option>
+                  <option value="month-first">Month / day / year</option>
+                </Select>
+              )}
+            </Field>
+            <Field hint={audienceHint} label="Who can ask about it">
+              {(control) => (
+                <Select {...control} onChange={(event) => { setAudience(event.target.value as typeof audience); setProjectId(""); }} value={audience}>
+                  <option value="private">Only me</option>
+                  <option value="project">Everyone in a project</option>
+                  <option value="workspace">Everyone in {workspaceName}</option>
+                </Select>
+              )}
+            </Field>
+            {audience === "project" && (
+              <Field label="Project">
+                {(control) => (
+                  <Select {...control} onChange={(event) => setProjectId(event.target.value)} value={projectId}>
+                    <option value="">Choose a project</option>
+                    {activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                  </Select>
+                )}
+              </Field>
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 border-t pt-5">
+            <Button
+              disabled={!prepared || !title.trim() || audience === "project" && !projectId || busy}
+              loading={busy}
+              onClick={() => void importChat()}
+              type="button"
+            >
+              {!busy && <Upload aria-hidden="true" />}
+              Import chat
+            </Button>
+            {busy ? (
+              <div className="min-w-48 flex-1" role="status">
+                <p className="text-13 text-muted-foreground">{progress} of {count(total, "message")} imported</p>
+                <div aria-hidden="true" className="mt-1.5 h-1.5 max-w-xs overflow-hidden rounded-full bg-secondary">
+                  <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${total ? Math.round((progress / total) * 100) : 0}%` }} />
+                </div>
+              </div>
+            ) : preparing ? (
+              <LoadingLine>Reading the file…</LoadingLine>
+            ) : prepared && first && last ? (
+              <p className="text-13 text-muted-foreground" role="status">
+                Ready to import {count(total, "message")}, from {fullDate(first.sent_at)} to {fullDate(last.sent_at)}.
+              </p>
+            ) : null}
+          </div>
+        </Card>
+        <p className="mt-3 max-w-[70ch] text-13 text-pretty text-muted-foreground">
+          Import only chats you're allowed to share. ProjectOS keeps who sent each message and when, and the assistant treats what people wrote as their words, not as checked facts.
+        </p>
+      </Section>
+
+      <Section title="Imported chats">
+        {chatsQuery.isError ? (
+          <ErrorState onRetry={() => void chatsQuery.refetch()} retrying={chatsQuery.isFetching} title="Your chats didn't load" />
+        ) : chatsQuery.isLoading ? (
+          <SkeletonList label="Loading chats" rows={2} />
+        ) : !chatsQuery.data?.length ? (
+          <p className="rounded-xl border border-dashed border-border-strong px-4 py-4 text-13 text-muted-foreground sm:px-5">Chats you import are listed here.</p>
+        ) : (
+          <List>
+            {chatsQuery.data.map((chat) => {
+              const access = chatAccess(chat, user?.id ?? null);
+              const owner = chat.owner_user_id === user?.id;
+              const value = chat.audience === "project" ? `project:${chat.project_id}` : chat.audience;
+              // Keep a chat's project in the list even once the project is archived, so the choice still shows.
+              const choices = chat.project_id && !activeProjects.some((project) => project.id === chat.project_id)
+                ? [...activeProjects, ...projects.filter((project) => project.id === chat.project_id)]
+                : activeProjects;
+              return (
+                <ItemRow
+                  actions={owner ? (
+                    <>
+                      <Select
+                        aria-label={`Who can ask about ${chat.title}`}
+                        containerClassName="w-auto min-w-0 max-w-full max-sm:flex-1"
+                        controlSize="sm"
+                        disabled={working === chat.id}
+                        onChange={(event) => void changeAudience(chat, event.target.value)}
+                        value={value}
+                      >
+                        <option value="private">Only me</option>
+                        <option value="workspace">Everyone in {workspaceName}</option>
+                        <optgroup label="Everyone in a project">
+                          {choices.map((project) => <option key={project.id} value={`project:${project.id}`}>{project.name}</option>)}
+                        </optgroup>
+                      </Select>
+                      <Tooltip content="Remove from ProjectOS">
+                        <Button aria-label={`Remove ${chat.title} from ProjectOS`} disabled={working === chat.id} onClick={() => void removeChat(chat)} size="icon-sm" variant="ghost">
+                          <Trash2 aria-hidden="true" />
+                        </Button>
+                      </Tooltip>
+                    </>
+                  ) : undefined}
+                  key={chat.id}
+                  meta={(
+                    <>
+                      <span>{count(chat.message_count, "message")}</span>
+                      <AccessLabel access={access} label={describeAccess(access, workspaceName, projectName)} />
+                      {chat.imported_at && <span>Imported <TimeAgo value={chat.imported_at} /></span>}
+                    </>
+                  )}
+                  tile={<AppTile icon={<MessagesSquare />} size="sm" />}
+                  title={chat.title}
+                />
+              );
+            })}
+          </List>
+        )}
+      </Section>
+    </div>
   );
 }

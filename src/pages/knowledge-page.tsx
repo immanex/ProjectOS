@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowUpRight, BookOpenText, Lock, UsersRound, X } from "lucide-react";
+import { BookOpenText, X } from "lucide-react";
 import { useAuth } from "@/auth/auth-context";
 import { GmailLogo, NotionLogo, WhatsAppLogo } from "@/components/brand/app-logos";
 import { AssistantIcon } from "@/components/brand/assistant-icon";
@@ -10,11 +10,13 @@ import { List, Section } from "@/components/ui/card";
 import { SearchInput } from "@/components/ui/input";
 import { MetaList } from "@/components/ui/meta-list";
 import { Notice } from "@/components/ui/notice";
+import { OpenLink } from "@/components/ui/open-link";
 import { Page, PageHeader } from "@/components/ui/page-header";
 import { Segmented } from "@/components/ui/segmented";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { TimeAgo } from "@/components/ui/time-ago";
+import { AccessLabel } from "@/knowledge/access-label";
 import { useKnowledgeLibrary, useKnowledgeSearch, type KnowledgeChat, type KnowledgeResult, type KnowledgeSource } from "@/knowledge/knowledge-data";
 import { describeAccess, excerptAround, highlight, readStates, searchTerms, type Access } from "@/knowledge/knowledge-model";
 import { count } from "@/lib/format";
@@ -168,19 +170,6 @@ function Library({ sources, chats, chatsFailed, access }: LibraryProps) {
   );
 }
 
-function AccessLabel({ access, label }: { access: Access; label: string }) {
-  const Icon = access.kind === "only-you" || access.kind === "nobody-yet" ? Lock : UsersRound;
-  return <span className="inline-flex min-w-0 items-center gap-1.5"><Icon aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{label}</span></span>;
-}
-
-function OpenLink({ url, title, app }: { url: string; title: string; app: string }) {
-  return (
-    <a aria-label={`Open ${title} in ${app}`} className="inline-flex shrink-0 items-center gap-1 rounded-sm text-13 font-semibold text-brand hover:underline" href={url} rel="noreferrer" target="_blank">
-      Open<ArrowUpRight aria-hidden="true" className="size-3.5" />
-    </a>
-  );
-}
-
 function Row({ logo, title, meta, note, end }: { logo: ReactNode; title: ReactNode; meta: ReactNode; note?: ReactNode; end?: ReactNode }) {
   return (
     <li className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
@@ -212,7 +201,7 @@ function SourceRow({ source, access }: { source: KnowledgeSource; access: string
         </>
       )}
       note={source.state === "failed"
-        ? (canFix ? <>Answers can't use it until it's read. <Link className="rounded-sm font-semibold text-brand hover:underline" to="/integrations">Try again in Integrations</Link></> : "Answers can't use it until it's read. Whoever shared it can try again.")
+        ? (canFix ? <>Answers can't use it until it's read. <Link className="rounded-sm font-semibold text-brand hover:underline" to={`/integrations?app=${source.app}`}>Try again in Integrations</Link></> : "Answers can't use it until it's read. Whoever shared it can try again.")
         : undefined}
       title={source.title}
     />

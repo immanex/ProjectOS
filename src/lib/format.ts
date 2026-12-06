@@ -84,6 +84,11 @@ export function fileSize(bytes: number, locale?: string) {
   return new Intl.NumberFormat(locale, { style: "unit", unit: unit as string, maximumFractionDigits: (value as number) < 10 && unit === "megabyte" ? 1 : 0 }).format(value as number);
 }
 
+/** "Notion, Gmail, and WhatsApp". */
+export function listOf(items: string[], locale?: string) {
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
+}
+
 /** "1 message", "12 messages". Pass the plural when adding an s isn't enough. */
 export function count(value: number, singular: string, plural = `${singular}s`) {
   return `${new Intl.NumberFormat().format(value)} ${value === 1 ? singular : plural}`;

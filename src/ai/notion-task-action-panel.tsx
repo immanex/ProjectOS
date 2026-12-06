@@ -208,7 +208,7 @@ export function NotionTaskActionPanel({ disabledReason }: { disabledReason?: str
           {mappingsQuery.isError && <Notice tone="danger">The project's Notion task databases didn't load. <Button className="text-13" onClick={() => void mappingsQuery.refetch()} variant="link">Try again</Button></Notice>}
           {mappingsQuery.isSuccess && mappings.length === 0 && (
             <Notice tone="neutral">
-              This project doesn't have a Notion task database yet. Choose one for it in <Link className="font-semibold text-brand hover:underline" to="/integrations">Integrations</Link>, then come back.
+              This project doesn't have a Notion task database yet. Choose one for it in <Link className="font-semibold text-brand hover:underline" to="/integrations?app=notion#task-sync">Integrations</Link>, then come back.
             </Notice>
           )}
 

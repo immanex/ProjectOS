@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { GmailLogo, GoogleCalendarLogo, NotionLogo, WhatsAppLogo } from "@/components/brand/app-logos";
+import type { StatusTone } from "@/components/ui/status";
 
 export type AppId = "notion" | "gmail" | "google-calendar" | "whatsapp";
 
@@ -21,6 +22,14 @@ export const apps: ConnectedAppDefinition[] = [
   { id: "whatsapp", name: "WhatsApp", logo: WhatsAppLogo, provider: null, summary: "Import a chat you've exported, so its details can be found again." },
 ];
 
+export function appById(id: AppId): ConnectedAppDefinition {
+  return apps.find((app) => app.id === id)!;
+}
+
+export function isAppId(value: string | null): value is AppId {
+  return apps.some((app) => app.id === value);
+}
+
 export type AppConnection = "connected" | "attention" | "none";
 export type AppConnections = Record<AppId, AppConnection>;
 
@@ -34,4 +43,15 @@ export function readConnections(rows: { provider: string; status: string }[], im
         : statuses.includes("error") ? "attention" : "none";
   }
   return result;
+}
+
+/** An app's connection as a status: a dot and plain words. */
+export function connectionStatus(app: AppId, connection: AppConnection): { tone: StatusTone; label: string } {
+  // WhatsApp has no account to connect, only chats someone has imported.
+  if (app === "whatsapp") return connection === "connected" ? { tone: "success", label: "Chats imported" } : { tone: "neutral", label: "No chats yet" };
+  switch (connection) {
+    case "connected": return { tone: "success", label: "Connected" };
+    case "attention": return { tone: "danger", label: "Needs reconnecting" };
+    case "none": return { tone: "neutral", label: "Not connected" };
+  }
 }
