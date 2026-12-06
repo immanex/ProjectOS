@@ -2,12 +2,15 @@ import type { ReactNode } from "react";
 import { ChevronsUpDown } from "lucide-react";
 import { workspaceNavigation } from "@/layouts/navigation";
 import { cn } from "@/lib/cn";
+import { projectColors } from "@/projects/project-colors";
+import { ProjectDot } from "@/projects/project-dot";
 import { business, project } from "./scenario";
 
+const [violet, teal, amber] = projectColors.map((color) => color.value);
 const projects = [
-  { name: project, color: "#8270ff" },
-  { name: "Wholesale", color: "#43c9ad" },
-  { name: "Spring menu", color: "#e9a774" },
+  { name: project, color: violet },
+  { name: "Wholesale", color: teal },
+  { name: "Spring menu", color: amber },
 ];
 
 /** A still of the workspace, built from the same navigation and conversation components as the real one. */
@@ -32,7 +35,7 @@ export function ProductWindow({ children, active, className }: { children: React
           <ul className="space-y-0.5">
             {projects.map((item) => (
               <li className="flex items-center gap-2.5 px-2 py-1.5 text-13 font-medium text-muted-foreground" key={item.name}>
-                <span className="mx-1 size-2 rounded-full" style={{ background: item.color }} />{item.name}
+                <ProjectDot className="mx-1" color={item.color} />{item.name}
               </li>
             ))}
           </ul>

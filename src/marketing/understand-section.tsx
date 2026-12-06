@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AssistantAnswer, AssistantTurn, AssistantWorking, UserMessage } from "@/ai/messages";
 import { cn } from "@/lib/cn";
+import { projectColors } from "@/projects/project-colors";
+import { ProjectDot } from "@/projects/project-dot";
 import { exchanges, project } from "./scenario";
 import { SectionHeading } from "./section-heading";
 
@@ -52,7 +54,7 @@ export function UnderstandSection() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 border-b px-4 py-3 text-13 sm:px-8">
-              <span className="size-2 shrink-0 rounded-full bg-[#8270ff]" />
+              <ProjectDot color={projectColors[0].value} />
               <span className="font-semibold whitespace-nowrap">{project}</span>
               <span className="truncate text-subtle-foreground">Asking across this project</span>
             </div>

@@ -6,6 +6,8 @@ import type { SourceKind } from "@/ai/sources";
 import { StrandField } from "@/components/brand/strand-field";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/cn";
+import { projectColors } from "@/projects/project-colors";
+import { ProjectDot } from "@/projects/project-dot";
 import { ProductWindow } from "./product-window";
 import { hero, project } from "./scenario";
 
@@ -58,7 +60,7 @@ function HeroConversation() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b px-4 py-3 text-13 sm:px-6">
-        <span className="size-2 shrink-0 rounded-full bg-[#8270ff]" />
+        <ProjectDot color={projectColors[0].value} />
         <span className="font-semibold whitespace-nowrap">{project}</span>
         <span className="truncate text-subtle-foreground">Asking across this project</span>
       </div>
