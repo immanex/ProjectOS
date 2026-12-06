@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ProjectOS capability verification | 4 December 2026</title>
+  <style>
+    @page { size: A4; margin: 17mm 16mm 18mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #17223b; font: 10pt/1.43 Arial, Helvetica, sans-serif; }
+    h1, h2, h3 { color: #172552; page-break-after: avoid; }
+    h1 { font-size: 25pt; line-height: 1.12; margin: 0 0 13pt; }
+    h2 { font-size: 15pt; border-bottom: 2px solid #dedcff; padding-bottom: 5pt; margin: 23pt 0 10pt; }
+    h3 { font-size: 11.5pt; margin: 16pt 0 6pt; }
+    p { margin: 0 0 8pt; }
+    ul, ol { margin: 4pt 0 10pt; padding-left: 18pt; }
+    li { margin-bottom: 4pt; }
+    table { width: 100%; border-collapse: collapse; margin: 7pt 0 13pt; table-layout: fixed; font-size: 8.4pt; }
+    th, td { padding: 6pt 6pt; border: 1px solid #d7ddeb; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    th { background: #e9eafc; color: #18265b; font-weight: 700; }
+    tr { page-break-inside: avoid; }
+    code { font: 8.7pt/1.3 Consolas, monospace; color: #35306d; overflow-wrap: anywhere; }
+    a { color: #4c44ad; text-decoration: none; }
+    .cover { min-height: 210mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
+    .eyebrow { letter-spacing: .18em; text-transform: uppercase; color: #6254bc; font-size: 9pt; font-weight: 700; margin-bottom: 15pt; }
+    .deck { color: #475679; font-size: 13pt; max-width: 130mm; }
+    .meta { margin-top: 26pt; padding: 15pt 17pt; border-left: 4px solid #7465e5; background: #f4f4fd; }
+    .meta p { margin: 0 0 5pt; }
+    .small { color: #5c6982; font-size: 8.5pt; }
+    .callout { border-left: 4px solid #a84c58; background: #fff4f3; padding: 11pt 13pt; margin: 12pt 0; }
+    .good { border-left-color: #3d8e70; background: #f0fbf7; }
+    .pill { display: inline-block; padding: 1pt 5pt; border-radius: 4pt; font-size: 7.5pt; font-weight: 700; }
+    .live { color: #11664c; background: #dff4e9; }
+    .local { color: #3c56a1; background: #e7edff; }
+    .unverified { color: #8a5206; background: #fff0d7; }
+    .gap { color: #9d333a; background: #ffe5e6; }
+    .section-break { page-break-before: always; }
+    .kpis { display: flex; gap: 7pt; margin: 10pt 0 15pt; }
+    .kpi { flex: 1; background: #f2f3fc; border: 1px solid #dcdef6; border-radius: 6pt; padding: 10pt; }
+    .kpi strong { display: block; color: #272078; font-size: 16pt; }
+    .kpi span { font-size: 8pt; color: #5b6781; }
+    .narrow td:first-child { width: 24%; }
+    .narrow td:nth-child(2) { width: 13%; }
+    .phase td:first-child { width: 11%; font-weight: 700; }
+    .phase td:nth-child(2) { width: 27%; }
+    .matrix th:first-child { width: 23%; }
+    .matrix th:nth-child(2) { width: 17%; }
+    .matrix th:nth-child(3) { width: 35%; }
+    .matrix th:nth-child(4) { width: 25%; }
+    .checklist li { margin-bottom: 7pt; }
+    .id { color: #5f52b1; font-weight: 700; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <section class="cover">
+    <div class="eyebrow">Evidence-based capability snapshot</div>
+    <h1>ProjectOS<br>Capability Verification Report</h1>
+    <p class="deck">What is built, what was actually tested, what the hosted application contains, and what remains before the connected AI experience can be accepted.</p>
+    <div class="meta">
+      <p><strong>Prepared:</strong> 4 December 2026, approximately 19:30 WAT (Africa/Lagos)</p>
+      <p><strong>Repository commit:</strong> <code>bbf09981078d5e73b9983685f97fdf622b3b4149</code></p>
+      <p><strong>Frontend:</strong> <a href="https://projectos-tawny.vercel.app/">projectos-tawny.vercel.app</a></p>
+      <p><strong>Backend:</strong> Supabase project <code>yylvfqvihxuvazcipakg</code> (<code>projectos-dev</code>)</p>
+      <p><strong>Source:</strong> <a href="https://github.com/immanex/ProjectOS/commit/bbf09981078d5e73b9983685f97fdf622b3b4149">GitHub commit</a>; authoritative product target from <code>docs/PRODUCT_VISION.md</code>, <code>docs/IMPLEMENTATION_PLAN.md</code>, and <code>.kiro/specs/project-os/requirements.md</code>.</p>
+    </div>
+    <p class="small" style="margin-top:18pt">This report is a point-in-time test record. “Deployed”, “has data”, and “passed a unit test” are separate claims from “a signed-in user completed the full workflow”. No credentials or confidential document text are included.</p>
+  </section>
+
+  <h2>1. Executive assessment</h2>
+  <p>ProjectOS is a deployed React application backed by Supabase Auth, PostgreSQL, Storage, and Edge Functions. The AI path is implemented for a server-configured Microsoft Foundry/OpenAI-compatible endpoint; Notion is the only connected external content provider in current source. The hosted database contains real Notion knowledge documents and chunks. The native project workspace, knowledge UI, scoped AI chat, and a confirmation-based Notion task action path are implemented in code.</p>
+  <div class="callout">
+    <strong>The central acceptance criterion is still unproven by this audit.</strong> No signed-in test session was available to ask the deployed AI about a selected Notion row and then repeat the question as an employee without access. Therefore this report does not certify answer correctness or confidential-content isolation end to end. Earlier user-provided screenshots show the AI missed an open, high-priority Notion task. Retrieval code has since changed, but that exact question has not been retested live.
+  </div>
+  <div class="kpis">
+    <div class="kpi"><strong>56/56</strong><span>local Vitest tests passed</span></div>
+    <div class="kpi"><strong>12/12</strong><span>repository migrations applied remotely</span></div>
+    <div class="kpi"><strong>193</strong><span>hosted indexed documents</span></div>
+    <div class="kpi"><strong>0</strong><span>hosted action requests recorded</span></div>
+  </div>
+  <p><strong>Readiness:</strong> useful prelaunch application and real ingestion foundation; incomplete security, provider, and browser acceptance verification. The Supabase CLI labels the hosted project “production” even though the product is being treated as prelaunch, so destructive test fixtures were not created there.</p>
+
+  <h2>2. Evidence standard and test method</h2>
+  <table class="narrow">
+    <thead><tr><th>Evidence level</th><th>Meaning</th><th>What it proves here</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill live">LIVE</span> hosted observation</td><td>Direct check</td><td>Deployment state, HTTPS, endpoint responses, migration metadata, RLS flags, function inventory, and aggregate database counts.</td></tr>
+      <tr><td><span class="pill local">LOCAL</span> automated test</td><td>Passing check</td><td>TypeScript, lint, build, 56 unit/component tests and one browser shell test. Most provider calls in these tests are mocked.</td></tr>
+      <tr><td><span class="pill unverified">CODE ONLY</span> path exists</td><td>Implementation</td><td>A route, Edge Function, RPC or migration implements a workflow, but its complete live user journey was not exercised in this audit.</td></tr>
+      <tr><td><span class="pill gap">OPEN</span> absent or blocked</td><td>Gap</td><td>Missing capability, unmet acceptance test, or environment dependency.</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Method:</strong> inspected the authoritative vision and requirements; audited application routes and relevant implementation files; ran local automated checks; read current Vercel deployment/build metadata; queried hosted PostgreSQL in read-only mode; checked hosted CORS and unauthenticated endpoint behavior. No account password, browser session, Notion OAuth consent, Microsoft Foundry question, provider write, revocation, or hosted data mutation was performed.</p>
+
+  <h2>3. Exact verification results</h2>
+  <table>
+    <thead><tr><th style="width:28%">Check</th><th style="width:16%">Result</th><th>Evidence and limit</th></tr></thead>
+    <tbody>
+      <tr><td><span class="id">E01</span> TypeScript</td><td>PASS</td><td><code>npm run typecheck</code>, exit 0.</td></tr>
+      <tr><td><span class="id">E02</span> Lint</td><td>PASS</td><td><code>npm run lint</code>, exit 0 with zero warnings.</td></tr>
+      <tr><td><span class="id">E03</span> Vitest</td><td>PASS</td><td><code>npm run test:run</code>: 13 test files, 56 tests passed. These do not run Notion or Foundry live.</td></tr>
+      <tr><td><span class="id">E04</span> Production build</td><td>PASS</td><td><code>npm run build</code>, exit 0. Main JavaScript is 806.26 kB minified (220.74 kB gzip); Vite reports a &gt;500 kB chunk warning.</td></tr>
+      <tr><td><span class="id">E05</span> Playwright</td><td>PASS, narrow</td><td>1 Chromium test passed with a temporary test-only config that bypassed an existing Vite process lock. It checks responsive shell styles and browser errors while blocking Supabase calls. It does not test signed-in workflows. Original <code>npm run test:e2e</code> initially failed to start because of the Vite lock.</td></tr>
+      <tr><td><span class="id">E06</span> Local RLS suite</td><td>BLOCKED</td><td><code>npm run test:rls</code> stopped before tests because local <code>TEST_SUPABASE_URL</code>, publishable/anon key, and service/secret key are absent. The suite deliberately rejects non-local URLs. Docker/local Supabase and Deno are unavailable on this Windows host.</td></tr>
+      <tr><td><span class="id">E07</span> Vercel</td><td>PASS</td><td>Production alias resolves to deployment <code>dpl_2tG22pmyHMgSLVBqgb1V4bQgsfd8</code>, state READY, commit <code>bbf0998</code>. Build events show 56 tests and successful Vite build. Public root returned HTTP 200.</td></tr>
+      <tr><td><span class="id">E08</span> Supabase schema</td><td>PASS, metadata</td><td>All 12 repository migrations appear in hosted migration history. All 25 public application tables report RLS enabled. These checks do not prove each policy is correct.</td></tr>
+      <tr><td><span class="id">E09</span> Edge endpoints</td><td>PASS, boundary</td><td>16 ProjectOS Edge Functions report ACTIVE and <code>verify_jwt=true</code>. <code>ai-query</code>, <code>notion-knowledge-ingest</code>, <code>notion-task-action</code>, and <code>notion-oauth-start</code> returned CORS preflight 204 with the Vercel origin; unauthenticated POST returned 401. Authenticated requests remain untested.</td></tr>
+      <tr><td><span class="id">E10</span> RPC grants</td><td>PASS, metadata</td><td>Hosted search, grant, revoke, and Notion action RPCs grant EXECUTE to <code>authenticated</code>, not <code>anon</code>. A direct admin CLI call to <code>search_knowledge_chunks</code> was denied because the CLI session is not the authenticated role; this is not an end-user retrieval test.</td></tr>
+      <tr><td><span class="id">E11</span> Hosted records</td><td>PASS, existence</td><td>2 connected integrations; 193 indexed resources/documents; 1,822 chunks; 865 unindexed resources; 1 failed resource; 1,045 resource grants (1,044 project, 1 workspace); no action requests. Native data: 3 workspaces, 4 projects, 4 messages, 1 task, 0 decisions, 0 files. Counts are across the hosted project, not per-user visibility.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="section-break">4. Capability-by-capability assessment</h2>
+  <table class="matrix">
+    <thead><tr><th>Capability</th><th>Current status</th><th>Evidence of implementation or operation</th><th>What is still not established</th></tr></thead>
+    <tbody>
+      <tr><td>Sign-up, sign-in, recovery, session cleanup</td><td><span class="pill local">LOCAL</span> + code</td><td>Auth routes and provider; form, recovery and state-clearing tests pass (E03). User previously reported successful login.</td><td>Fresh hosted sign-in/recovery test and session expiry path.</td></tr>
+      <tr><td>Workspaces, team roles, private projects</td><td><span class="pill unverified">CODE ONLY</span> + data</td><td>Workspace/project routes and RPCs; 3 workspaces, 4 projects, 3 workspace memberships, 4 project memberships hosted (E11).</td><td>Live create/edit/archive/delete, invitation and two-user access matrix.</td></tr>
+      <tr><td>Project chat and Realtime</td><td><span class="pill unverified">CODE ONLY</span> + data</td><td>Project chat route; 4 hosted messages; cursor/reconnect implementation in source.</td><td>Two-user delivery, reconnect, deduplication and revoked-member test.</td></tr>
+      <tr><td>Native tasks, decisions, files</td><td><span class="pill local">LOCAL</span> + data</td><td>Routes and server paths exist; 1 hosted task; local review and file-byte validation tests pass (E03, E11).</td><td>Live CRUD, assignment, private download, deletion and cleanup. Decisions/files tables currently have no records.</td></tr>
+      <tr><td>Eight-section navigation</td><td><span class="pill local">LOCAL</span></td><td>Home, AI Assistant, Projects, Knowledge, Integrations, Activity, Team, Settings routes; component navigation tests and browser shell test pass (E03, E05).</td><td>Authenticated browser walkthrough of every screen and mobile behavior with real data.</td></tr>
+      <tr><td>Personal/shared Notion OAuth connections</td><td><span class="pill unverified">CODE ONLY</span> + data</td><td>OAuth functions ACTIVE; 2 connected integrations hosted (E09, E11). Connection scope and ownership are modeled.</td><td>Fresh consent/reconnect as ordinary member; per-employee Notion ACL equivalence is not supported.</td></tr>
+      <tr><td>Notion discovery and database browsing</td><td><span class="pill local">LOCAL</span> + data</td><td>Search/browse Edge Functions; local pagination/deduplication tests; 1,059 resources cataloged (E03, E09, E11).</td><td>Fresh signed-in browse test across large databases and provider failures.</td></tr>
+      <tr><td>Explicit audience and bulk setup</td><td><span class="pill unverified">CODE ONLY</span> + data</td><td>Per-page/project/workspace grants, bulk database/all-pages setup UI, revoke controls; 1,045 hosted grants (E11).</td><td>Real member/owner authorization and revoke cascade with two accounts.</td></tr>
+      <tr><td>Notion page/block ingestion</td><td><span class="pill live">LIVE DATA</span> + local</td><td>193 documents and 1,822 chunks hosted; function ACTIVE; local tests cover pagination, recursion, limits, fields and chunk source references (E03, E09, E11).</td><td>Fresh page edit/reindex, deletion and provider permission loss tests in this audit.</td></tr>
+      <tr><td>Knowledge keyword search</td><td><span class="pill unverified">CODE ONLY</span> + data</td><td>PostgreSQL full-text search, RLS-backed tables, search RPC and Knowledge screen exist. Search RPC grants checked (E08, E10).</td><td>Authenticated search result accuracy, partial-name behavior, project filtering and negative access test.</td></tr>
+      <tr><td>Project/workspace AI with citations</td><td><span class="pill unverified">CODE ONLY</span></td><td>Scoped AI route, Foundry request builder, source citations, conversation turns, fact/inference/recommendation prompt; context tests pass (E03). AI function ACTIVE (E09).</td><td>Live Foundry answer correctness, citation link access, confidential-source isolation, and useful project-manager reports.</td></tr>
+      <tr><td>AI extraction with human review</td><td><span class="pill local">LOCAL</span></td><td>Extraction function ACTIVE; tests reject unsupported dates/assignees and require approval before local writes (E03, E09).</td><td>Live extraction from project chat and resulting task/decision creation.</td></tr>
+      <tr><td>Legacy Notion task sync</td><td><span class="pill local">LOCAL</span> + code</td><td>Optional advanced mapping and sync/retry/conflict functions ACTIVE; property mapping and crypto tests pass (E03, E09).</td><td>Fresh live import/write-back/conflict/retry evidence.</td></tr>
+      <tr><td>Notion create-task action</td><td><span class="pill unverified">CODE ONLY</span></td><td>Structured <code>create_task</code> operation; plan, exact confirmation, execute, provider reread, action history/idempotency/reconciliation in source and migration. Function ACTIVE.</td><td>Zero hosted action requests; no verified external task creation or failure-path E2E. UI currently requires project admin/task mapping.</td></tr>
+      <tr><td>Security and revocation</td><td><span class="pill unverified">PARTIAL</span></td><td>RLS enabled, anonymous RPC denial, 401 endpoints, explicit resource grants and purge triggers in source (E08–E10).</td><td>Real authenticated RLS matrix, revoked-index/citation/cache test, and provider ACL change handling.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. How the current Notion-to-AI path behaves</h2>
+  <ol>
+    <li>Connect Notion. The connection alone does not authorize the whole workspace to read every page.</li>
+    <li>Find a page or browse a database. Select a project or workspace audience, or keep a personal connection private. Database setup can enumerate its rows; the all-pages option can enumerate currently accessible pages across databases.</li>
+    <li>ProjectOS fetches selected page properties and blocks, splits text into chunks, records source references and revisions, and marks the resource indexed. Hosted document/chunk counts show this path has run (E11).</li>
+    <li>Knowledge performs PostgreSQL keyword search. Project or workspace AI retrieves authorized native records and matching Notion chunks, then sends at most 12 selected source records to Foundry for a cited answer. Conversation continuity is bounded to recent turns and held in the page state; it is not persistent organizational memory.</li>
+  </ol>
+  <p><strong>Practical limits:</strong> search is keyword based, not semantic. A broad “which tasks are not started?” question uses additional status/priority search terms in current code, but retrieval is still bounded and is not an exhaustive database query. It must not be treated as a complete report for a large Notion table. Page traversal is capped at depth 8, 2,000 blocks, 120 page/API fetches, and roughly 900 kB serialized chunks per page; all-pages discovery is capped at 10,000 pages. Bulk setup runs from the open browser page, and new/changed Notion rows need a rerun or refresh. No automatic webhook or background polling freshness guarantee was found. Notion citations can link to provider URLs; native message/task/decision citation cards currently have no deep link to the record.</p>
+  <p><strong>Current hosted state:</strong> 193 resources are indexed, 865 are not indexed, and 1 failed. A grant is an audience authorization, not proof that a page is indexed. The previous user-supplied AI screenshot showed a missed “Design homepage” Notion task; the latest retrieval changes are deployed but that question needs a signed-in retest.</p>
+
+  <h2>6. Roadmap position against the authoritative vision</h2>
+  <table class="phase">
+    <thead><tr><th>Phase</th><th>Target</th><th>Observed position on 4 December</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>Audit</td><td>Product/architecture documents and source audit exist. Several documents’ “current status” paragraphs are stale and still say no knowledge index or deployment; this report uses their target requirements and current runtime evidence separately.</td></tr>
+      <tr><td>1</td><td>Permission foundation</td><td>Resource permission migration is applied; RLS flags and RPC grants checked. Real authenticated policy matrix and full revoke tests remain open.</td></tr>
+      <tr><td>2</td><td>Connection/resource experience</td><td>Personal/shared connection, resource discovery, grouping, audiences, bulk setup, status and revocation UI are implemented. Hosted grants/resources exist; complete user journeys untested here.</td></tr>
+      <tr><td>3</td><td>Knowledge ingestion</td><td>Page/block ingestion and revision/chunk schema are implemented and populated live. Automated freshness/deletion/provider-change reconciliation is incomplete.</td></tr>
+      <tr><td>4</td><td>Permission-aware retrieval</td><td>Keyword search and scoped AI retrieval exist. End-user RLS/answer correctness unverified; semantic retrieval not implemented.</td></tr>
+      <tr><td>5</td><td>Project/workspace intelligence</td><td>Both scopes, native context, citations, conversation turns and answer guidance exist. Cross-source project analysis quality and complete-table reporting unverified.</td></tr>
+      <tr><td>6</td><td>Action execution</td><td>One Notion create-task workflow implemented with confirmation and verification in code. No hosted action record or live provider execution proven. General natural-language tool planning and calendar action remain absent.</td></tr>
+      <tr><td>7</td><td>Product experience</td><td>Eight target navigation areas and native project tabs exist. Browser coverage is narrow; usability of large resource lists still needs review.</td></tr>
+      <tr><td>8</td><td>Production readiness</td><td>Local quality gate and Vercel build pass. RLS, full E2E, Deno, security, provider failure, performance, backup and recovery gates remain incomplete.</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Overall progress:</strong> substantial implementation exists through phases 2–7, with real hosted ingestion, but verification lags behind implementation. A percentage would imply more precision than these tests support.</p>
+
+  <h2 class="section-break">7. What remains and the order to validate it</h2>
+  <ol>
+    <li><strong>Prove the core use case:</strong> with a signed-in test account, reindex a small Notion task database, ask the project AI for not-started and high-priority tasks, verify each row, field, assignee and citation against Notion, then test the same question across workspace/project scopes.</li>
+    <li><strong>Prove denial and revocation:</strong> use a second employee lacking the project grant; verify no restricted title, count, snippet, citation or answer appears in Knowledge, AI, or direct RPC. Revoke a grant and repeat immediately. Run the full PostgreSQL RLS suite against a disposable local or isolated test stack with real JWTs.</li>
+    <li><strong>Make table reporting reliable:</strong> add a permission-filtered structured query/aggregation path for status, priority, assignee and due date. The current top-12 retrieval cannot prove a complete “all open tasks” report on a large database.</li>
+    <li><strong>Prove the action path:</strong> prepare a Notion task in the UI, confirm exact parameters, observe one row in Notion, verify the stored succeeded record and provider link; test duplicate request and uncertain outcome reconciliation without claiming simulated success.</li>
+    <li><strong>Complete reliability:</strong> automatic freshness, changed/deleted page reconciliation, provider permission revocation, ingestion retries, large-database background jobs, caching/derived-summary invalidation, and performance checks.</li>
+    <li><strong>Expand the roadmap:</strong> persistent provenance-aware memory, semantic retrieval where justified, additional providers and calendar/meeting creation, broader natural-language action planning, stronger project-manager reasoning, and full browser accessibility/responsive coverage.</li>
+  </ol>
+
+  <h2>8. Reviewer acceptance checklist</h2>
+  <p>Use disposable Notion pages and two ProjectOS test users in an isolated workspace. Record screenshots, timestamps, account role, resource audience, expected result and actual result. Do not use a service-role key in the browser.</p>
+  <ol class="checklist">
+    <li><strong>Authentication:</strong> sign up, confirm email, sign in, recover password, sign out, and verify prior workspace data is removed after sign-out.</li>
+    <li><strong>Native project:</strong> create a workspace and project; add two members; post a message; create and complete a task; record a decision; upload/download/delete a small allowed file; verify a private-project nonmember is denied.</li>
+    <li><strong>Notion connection:</strong> connect as an ordinary member and as an administrator in separate test workspaces; browse pages/databases by name and inspect connection status. Verify personal connection content stays private.</li>
+    <li><strong>Database rows:</strong> use three known rows: “Design homepage” (Not started, High), “Develop dashboard” (In progress, Medium), “Test authentication” (Done, Low). Set up the database for one project, wait for every row to show Ready for AI, and check Knowledge finds each title and readable field with a Notion link.</li>
+    <li><strong>AI accuracy:</strong> ask “Which tasks in ProjectOS Tasks have not started?”, “Which task is high priority?”, “What should I focus on next, and why?”, and a follow-up “Who owns it?” Compare the response and every citation with Notion. Missing assignee must be stated as unknown.</li>
+    <li><strong>Scope and denial:</strong> ask the same questions as a workspace member outside the selected project and as a project member; inspect Knowledge, AI, direct search RPC and citation links for restricted data leakage.</li>
+    <li><strong>Revocation/freshness:</strong> remove the project grant, retry as the former reader, edit a Notion row, rerun indexing, and confirm the new value and timestamp replace the old answer. Test disconnect/provider loss.</li>
+    <li><strong>External action:</strong> map a disposable Notion task database, prepare a new task, inspect the exact preview, confirm, verify one Notion row and one succeeded history entry. Retry the same action ID and verify no duplicate row.</li>
+    <li><strong>Negative paths:</strong> invalid field mapping, missing Notion page, rate limit, expired session, archived project, cancelled action, provider timeout, and failed ingestion must show clear failures with no false success.</li>
+  </ol>
+
+  <h2>9. Reproducibility and source notes</h2>
+  <p><strong>Local commands:</strong> <code>npm run typecheck</code>, <code>npm run lint</code>, <code>npm run test:run</code>, <code>npm run build</code>, <code>npm run test:rls</code>, <code>npm run test:e2e</code>. The ordinary E2E command encountered a pre-existing Vite process lock; a temporary test-only Playwright config was used to start Vite with <code>--bypass-lock</code> and complete the single test. That config was removed afterward.</p>
+  <p><strong>Important source paths:</strong> <code>src/App.tsx</code>; <code>src/pages/integrations-page.tsx</code>; <code>src/pages/knowledge-page.tsx</code>; <code>src/ai/ai-question-panel.tsx</code>; <code>supabase/functions/ai-query/index.ts</code>; <code>supabase/functions/notion-knowledge-ingest/index.ts</code>; <code>supabase/functions/notion-task-action/index.ts</code>; migrations <code>20261204000200</code> through <code>20261204000600</code>; <code>tests/rls.integration.ts</code>.</p>
+  <p><strong>Interpretation warning:</strong> older roadmap and security documents still describe the migration as unapplied and knowledge ingestion as absent. They are valid as design targets but not as current status evidence. User-provided screenshots document previous live behavior but were not counted as a successful retest after the latest deployment.</p>
+  <p class="small">End of report · Prepared without modifying hosted records, running destructive migrations, or claiming mocked provider responses as live integrations.</p>
+</body>
+</html>
