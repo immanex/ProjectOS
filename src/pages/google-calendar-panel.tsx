@@ -8,6 +8,7 @@ import { useWorkspace } from "@/workspaces/workspace-context";
 import { GoogleCalendarLogo } from "@/components/brand/app-logos";
 import { Button } from "@/components/ui/button";
 import { Card, List, Section } from "@/components/ui/card";
+import { confirmAction } from "@/components/ui/confirm";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -46,6 +47,15 @@ function reminderText(minutes: number) {
   return `${count(minutes, "minute")} before`;
 }
 
+/** What the review card says at each step of a change. */
+function updateHeading(status: string) {
+  if (status === "succeeded") return "Google Calendar has the change";
+  // "confirmed" here means the change was confirmed but never started, so Google Calendar wasn't asked.
+  if (status === "failed" || status === "confirmed") return "The change wasn't made";
+  if (status === "executing" || status === "reconciliation_required") return "Waiting for Google Calendar to confirm the change";
+  return "Check the change before it's made";
+}
+
 export function GoogleCalendarPanel({ accountControls }: { accountControls?: AccountControls } = {}) {
   const { workspace, workspaceId, projects, role } = useWorkspace();
   const { user } = useAuth();
@@ -61,6 +71,8 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
   const [busyTimes, setBusyTimes] = useState<Array<{ start: string; end: string }> | null>(null);
   const [updateDraft, setUpdateDraft] = useState<UpdateDraft | null>(null);
   const [updatePlan, setUpdatePlan] = useState<UpdatePlan | null>(null);
+  // Shown inside "Change an event", next to the form or the review, rather than at the top of the panel.
+  const [updateError, setUpdateError] = useState("");
 
   const connectionsQuery = useQuery({
     queryKey: ["google-calendar-connections", workspaceId], enabled: Boolean(workspaceId),
@@ -105,7 +117,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     const { data, error: invokeError } = await getSupabaseClient().functions.invoke("google-calendar-api", {
       body: { workspaceId, operation, ...body },
     });
-    if (invokeError || data?.error) throw new Error(typeof data?.error === "string" ? data.error : "Google Calendar is unavailable.");
+    if (invokeError || data?.error) throw new Error(typeof data?.error === "string" ? data.error : "Google Calendar didn't respond. Try again in a moment.");
     return data as Record<string, unknown>;
   }
 
@@ -116,9 +128,9 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
       const { data, error: invokeError } = await getSupabaseClient().functions.invoke("google-calendar-oauth-start", {
         body: { workspaceId },
       });
-      if (invokeError || typeof data?.authorizationUrl !== "string") throw new Error("Google Calendar authorization could not start. Check the OAuth setup.");
+      if (invokeError || typeof data?.authorizationUrl !== "string") throw new Error("Couldn't start connecting to Google Calendar. Try again in a moment.");
       window.location.assign(data.authorizationUrl);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Authorization could not start."); setBusy(""); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't start connecting to Google Calendar. Try again in a moment."); setBusy(""); }
   }
 
   async function discover() {
@@ -126,9 +138,9 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     setBusy("discover"); setError(""); setNotice("");
     try {
       const result = await invoke("discover_calendars", { connectionId: effectiveConnectionId });
-      setNotice(`${Array.isArray(result.calendars) ? result.calendars.length : 0} calendars found. Choose a calendar below to view its events or share it.`);
+      setNotice(`Found ${count(Array.isArray(result.calendars) ? result.calendars.length : 0, "calendar")}. Choose one to see its events or share it.`);
       await queryClient.invalidateQueries({ queryKey: ["google-calendars", workspaceId] });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Calendar discovery failed."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't find calendars. Try again in a moment."); }
     finally { setBusy(""); }
   }
 
@@ -146,7 +158,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
       const listed = Array.isArray(result.events) ? result.events as CalendarEvent[] : [];
       setEvents((current) => append ? [...current, ...listed] : listed);
       setNextPageToken(typeof result.nextPageToken === "string" ? result.nextPageToken : null);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Events could not load."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't load the events. Try again in a moment."); }
     finally { setBusy(""); }
   }
 
@@ -160,7 +172,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
         resourceId: selectedCalendar.id, timeMin: now.toISOString(), timeMax: future.toISOString(),
       });
       setBusyTimes(Array.isArray(result.busy) ? result.busy as Array<{ start: string; end: string }> : []);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Availability could not load."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't check when it's busy. Try again in a moment."); }
     finally { setBusy(""); }
   }
 
@@ -173,9 +185,9 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     const { error: grantError } = await getSupabaseClient().rpc("grant_integration_resource_access", {
       p_resource_id: calendar.id, p_audience: audience, p_project_id: projectId,
     });
-    if (grantError) setError("Calendar access could not be granted. Confirm you own the connection and can access the project.");
+    if (grantError) setError("Couldn't share the calendar. Check you still manage this account and can open the project.");
     else {
-      setNotice(`${calendar.display_name} access updated. Calendar viewing does not grant event editing.`);
+      setNotice("Shared the calendar. People can see its events, not change them.");
       await queryClient.invalidateQueries({ queryKey: ["google-calendar-grants", workspaceId] });
     }
     setBusy("");
@@ -186,9 +198,9 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     const { error: revokeError } = await getSupabaseClient().rpc("revoke_integration_resource_access", {
       p_resource_id: grant.resource_id, p_audience: grant.audience, p_project_id: grant.project_id,
     });
-    if (revokeError) setError("Calendar access could not be revoked.");
+    if (revokeError) setError("Couldn't stop sharing the calendar. Try again in a moment.");
     else {
-      setNotice("Calendar share revoked. Saved AI answers using this source were invalidated.");
+      setNotice("Stopped sharing the calendar. Saved answers that used it have been cleared.");
       await queryClient.invalidateQueries({ queryKey: ["google-calendar-grants", workspaceId] });
     }
     setBusy("");
@@ -199,10 +211,10 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     const start = new Date(updateDraft.startLocal);
     const end = new Date(updateDraft.endLocal);
     if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
-      setError("Choose a valid start and end time before reviewing the update.");
+      setUpdateError("Choose when the event starts and ends. It has to end after it starts.");
       return;
     }
-    setBusy("update-plan"); setError("");
+    setBusy("update-plan"); setUpdateError("");
     try {
       const remindersMinutes = updateDraft.reminder === "keep" ? null
         : updateDraft.reminder === "default" ? [] : [Number(updateDraft.reminder)];
@@ -213,44 +225,43 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
           endIso: end.toISOString(), remindersMinutes },
       });
       if (failure || !data?.actionId || !data?.input) {
-        throw new Error(typeof data?.code === "string" ? data.code : "The event update could not be prepared.");
+        throw new Error(typeof data?.code === "string" ? data.code : "Couldn't prepare the change. Try again in a moment.");
       }
       setUpdatePlan({ actionId: data.actionId, input: data.input as UpdatePlan["input"],
         status: "pending_confirmation" });
       setUpdateDraft(null);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Update planning failed."); }
+    } catch (cause) { setUpdateError(cause instanceof Error ? cause.message : "Couldn't prepare the change. Try again in a moment."); }
     finally { setBusy(""); }
   }
 
   async function refreshUpdateResult(actionId: string) {
     const { data } = await getSupabaseClient().from("external_action_requests")
       .select("status, result, safe_error_code").eq("id", actionId).maybeSingle();
+    // While Google Calendar hasn't confirmed, the review card says so and offers Check again.
     if (!data) {
       setUpdatePlan((current) => current ? { ...current, status: "reconciliation_required" } : current);
-      setError("The update outcome is unclear. Check its result before making another change.");
       return;
     }
     const result = data.result as { event_url?: string | null } | null;
     setUpdatePlan((current) => current ? { ...current, status: data.status,
       eventUrl: result?.event_url ?? null } : current);
-    if (data.status === "failed") setError(data.safe_error_code === "event_changed_since_review"
-      ? "This event changed in Google Calendar after review. Reload it before editing."
-      : "Google Calendar did not confirm the update.");
-    if (["executing", "reconciliation_required"].includes(data.status)) {
-      setError("The provider outcome needs verification. Use Check outcome before editing again.");
-    }
+    if (data.status === "failed") setUpdateError(data.safe_error_code === "event_changed_since_review"
+      ? "Someone changed this event in Google Calendar after you reviewed it, so nothing was changed. Choose it again to start over."
+      : "Google Calendar didn't make the change.");
+    // Confirmed but never started: nothing reached Google Calendar, and this review can't be used again.
+    if (data.status === "confirmed") setUpdateError("The change didn't start, so nothing was changed. Choose the event again to start over.");
   }
 
   async function confirmUpdate(reconcile = false) {
     if (!updatePlan || busy) return;
     const actionId = updatePlan.actionId;
-    setBusy("update-execute"); setError("");
+    setBusy("update-execute"); setUpdateError("");
     try {
       if (!reconcile) {
         const { error: confirmationError } = await getSupabaseClient().rpc("confirm_calendar_event_action", {
           p_action_id: actionId,
         });
-        if (confirmationError) throw new Error("The plan expired or calendar access changed. Prepare a new update.");
+        if (confirmationError) throw new Error("This review has expired, or your access to the calendar changed. Choose the event again to start over.");
       }
       const { data, error: failure } = await getSupabaseClient().functions.invoke("calendar-action-execute", {
         body: { actionId, operation: reconcile ? "reconcile" : "execute" },
@@ -258,29 +269,34 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
       if (!failure && data?.status === "succeeded") {
         setUpdatePlan((current) => current ? { ...current, status: "succeeded",
           eventUrl: typeof data.eventUrl === "string" ? data.eventUrl : null } : current);
-        setNotice("Google Calendar confirmed the event update.");
         await loadEvents();
       } else await refreshUpdateResult(actionId);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The update could not be confirmed.");
+      setUpdateError(cause instanceof Error ? cause.message : "Couldn't confirm the change. Try again in a moment.");
       await refreshUpdateResult(actionId);
     } finally { setBusy(""); }
   }
 
   async function disconnect() {
-    if (!selectedConnection || !window.confirm(`Disconnect Google Calendar account ${selectedConnection.account_name ?? "this account"}?`)) return;
+    if (!selectedConnection) return;
+    if (!(await confirmAction({
+      title: "Disconnect Google Calendar?",
+      description: `ProjectOS loses access to ${selectedConnection.account_name ?? "the account"}, so it can't read or change its calendars until you connect it again.`,
+      confirmLabel: "Disconnect",
+      tone: "danger",
+    }))) return;
     setBusy("disconnect"); setError("");
     try {
       const result = await invoke("disconnect", { connectionId: selectedConnection.id });
       setEvents([]); setBusyTimes(null);
       setNotice(result.remoteRevoked === true
-        ? "Google Calendar disconnected and its Google authorization revoked."
-        : "Google Calendar disconnected locally. You can also remove ProjectOS access in your Google Account.");
+        ? "Google Calendar is disconnected, and ProjectOS no longer has access to it."
+        : "Google Calendar is disconnected here. To be sure, you can also remove ProjectOS in your Google Account settings.");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["google-calendar-connections", workspaceId] }),
         queryClient.invalidateQueries({ queryKey: ["google-calendars", workspaceId] }),
       ]);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Disconnect failed."); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't disconnect Google Calendar. Try again in a moment."); }
     finally { setBusy(""); }
   }
 
@@ -289,6 +305,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
   const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The messages above are written for people, but a code can still come back from Google Calendar's function.
   const shownError = /^[a-z0-9_]+$/i.test(error) ? problemText(error, "Google Calendar didn't respond. Try again in a moment.") : error;
+  const shownUpdateError = /^[a-z0-9_]+$/i.test(updateError) ? problemText(updateError, "Couldn't prepare the change. Try again in a moment.") : updateError;
   const connectButton = (another: boolean) => (
     <Button disabled={!workspaceId || Boolean(busy)} loading={busy === "connect"} onClick={() => void connect()} size={another ? "sm" : "md"} variant={another ? "outline" : "primary"}>
       {another && busy !== "connect" && <Plus aria-hidden="true" />}
@@ -323,7 +340,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
             {connections.length > 1 && (
               <Field className="mb-3 max-w-sm" label="Account">
                 {(control) => (
-                  <Select {...control} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); }} value={effectiveConnectionId}>
+                  <Select {...control} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); setUpdateError(""); }} value={effectiveConnectionId}>
                     {connections.map((item) => <option key={item.id} value={item.id}>{item.account_name ?? "Google account"}</option>)}
                   </Select>
                 )}
@@ -386,7 +403,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
                   <ItemRow
                     actions={(
                       <>
-                        <Button aria-current={viewing ? "true" : undefined} onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); }} size="sm" variant={viewing ? "secondary" : "outline"}>
+                        <Button aria-current={viewing ? "true" : undefined} onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); setUpdateError(""); }} size="sm" variant={viewing ? "secondary" : "outline"}>
                           {viewing ? "Viewing" : "View events"}
                         </Button>
                         {canManage && calendarGrants.length > 0 && (
@@ -475,6 +492,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
                     startLocal: localDateTime(chosen.start), endLocal: localDateTime(chosen.end),
                     reminder: "keep" } : null);
                   setUpdatePlan(null);
+                  setUpdateError("");
                 }}
                 value={updateDraft?.eventId ?? ""}
               >
@@ -524,7 +542,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
 
           {updatePlan && (
             <Card className="mt-4 p-5 sm:p-6">
-              <h3 className="text-sm font-semibold">{updatePlan.status === "succeeded" ? "Google Calendar has the change" : "Check the change before it's made"}</h3>
+              <h3 aria-live="polite" className="text-sm font-semibold">{updateHeading(updatePlan.status)}</h3>
               <dl className="mt-3 grid gap-x-6 gap-y-2 text-13 sm:grid-cols-[7rem_1fr]">
                 <dt className="text-muted-foreground">Title</dt>
                 <dd className="font-medium wrap-anywhere">{updatePlan.input.summary}</dd>
@@ -544,7 +562,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
               {updatePlan.status === "pending_confirmation" && (
                 <div className="mt-5 flex flex-wrap gap-2">
                   <Button disabled={Boolean(busy)} loading={busy === "update-execute"} onClick={() => void confirmUpdate()}>Change it in Google Calendar</Button>
-                  <Button onClick={() => setUpdatePlan(null)} variant="ghost">Cancel</Button>
+                  <Button onClick={() => { setUpdatePlan(null); setUpdateError(""); }} variant="ghost">Cancel</Button>
                 </div>
               )}
               {["executing", "reconciliation_required"].includes(updatePlan.status) && (
@@ -560,6 +578,10 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
                 <OpenLink app="Google Calendar" className="mt-4" title={updatePlan.input.summary} url={updatePlan.eventUrl} />
               )}
             </Card>
+          )}
+
+          {updateError && (
+            <Notice className="mt-4" onDismiss={() => setUpdateError("")} tone="danger">{shownUpdateError}</Notice>
           )}
         </Section>
       )}
