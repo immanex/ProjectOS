@@ -212,19 +212,18 @@ Tests or scripts on `main` that look for exact wording may need updating.
 
 These are in logic or configuration this branch doesn't own.
 
-1. **"Add all pages" fails.** In `setUpAllNotionKnowledge` (`src/pages/integrations-page.tsx`), `resource` is not defined, so the button throws. This is also the case on `main`. The likely fix is `const connectionId = activeKnowledgeConnectionId;`. It's the only error `npx tsc -p tsconfig.app.json --noEmit` reports.
-2. **`npm run typecheck` and `npm run build` don't type-check anything.** The root `tsconfig.json` has `"files": []` and only references the other configs, so plain `tsc` finds nothing to check. Use `tsc -b`, or `tsc -p tsconfig.app.json --noEmit`.
-3. **Supabase redirect allow-list.** Sign-up, email confirmation and password reset redirect to `/`, to the page someone was invited to, and to `/update-password`. Make sure the project's Redirect URLs allow those paths, not only the site's root.
-4. **README** still says members are managed in Settings. They're managed in Team now.
-5. **Team page.** The branch for removing yourself is unreachable, because `remove_workspace_member` refuses to remove the caller. Leaving a workspace needs its own function if it's wanted.
-6. **Gmail and Google Calendar panels** don't refresh the shared `["integration-connections"]` query after they connect or disconnect. The Integrations overview checks again whenever it's shown, so this only matters for code that reads that query in the meantime.
-7. **`plan_calendar_update_action` lets some missing values through.** Its checks compare `p_input ->> 'event_id'`, `'start_iso'` and `'end_iso'` with `!~`, which gives `NULL`, not `true`, when a value is missing. The edge function checks all three first, and the caller must already be able to write to the calendar, so this is defense in depth. Wrap them in `COALESCE` in a new migration, rather than editing `20261204001300`, which is already applied.
-8. **Two files share one name on Windows.** `main` tracks both `docs/IMPLEMENTATION_PROGRESS.md`, the current record, and `docs/implementation-progress.md`, an older report. On a case-insensitive file system, such as Windows or macOS by default, they're one file in a checkout, so writing either overwrites both. In the previous agent's checkout, a short note meant to replace the older report, pointing to the current record, now stands in for both, so the current record can't be read there. Git still has both. Keep one name, and point links that use the other at it.
+1. **`npm run typecheck` and `npm run build` don't type-check anything.** The root `tsconfig.json` has `"files": []` and only references the other configs, so plain `tsc` finds nothing to check. Use `tsc -b`, or `tsc -p tsconfig.app.json --noEmit`. That's how a bug that broke Notion's "Add all pages" reached `main`. It has since been fixed.
+2. **Supabase redirect allow-list.** Sign-up, email confirmation and password reset redirect to `/`, to the page someone was invited to, and to `/update-password`. Make sure the project's Redirect URLs allow those paths, not only the site's root.
+3. **README** still says members are managed in Settings. They're managed in Team now.
+4. **Team page.** The branch for removing yourself is unreachable, because `remove_workspace_member` refuses to remove the caller. Leaving a workspace needs its own function if it's wanted.
+5. **Gmail and Google Calendar panels** don't refresh the shared `["integration-connections"]` query after they connect or disconnect. The Integrations overview checks again whenever it's shown, so this only matters for code that reads that query in the meantime.
+6. **`plan_calendar_update_action` lets some missing values through.** Its checks compare `p_input ->> 'event_id'`, `'start_iso'` and `'end_iso'` with `!~`, which gives `NULL`, not `true`, when a value is missing. The edge function checks all three first, and the caller must already be able to write to the calendar, so this is defense in depth. Wrap them in `COALESCE` in a new migration, rather than editing `20261204001300`, which is already applied.
+7. **Two files share one name on Windows.** `main` tracks both `docs/IMPLEMENTATION_PROGRESS.md`, the current record, and `docs/implementation-progress.md`, an older report. On a case-insensitive file system, such as Windows or macOS by default, they're one file in a checkout, so writing either overwrites both. In the previous agent's checkout, a short note meant to replace the older report, pointing to the current record, now stands in for both, so the current record can't be read there. Git still has both. Keep one name, and point links that use the other at it.
 
 ## Checking the merge
 
 ```sh
-npx tsc -p tsconfig.app.json --noEmit   # only problem 1 above should be reported
+npx tsc -p tsconfig.app.json --noEmit   # should report no errors
 npx eslint src --max-warnings 0
 npx vitest run
 npm run build

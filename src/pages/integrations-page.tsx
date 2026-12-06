@@ -522,7 +522,8 @@ export default function IntegrationsPage() {
   });
 
   async function setUpAllNotionKnowledge() {
-    const connectionId = resource.connectionId ?? activeKnowledgeConnectionId;
+    // "Add all pages" works on the Notion workspace chosen above, not on one page.
+    const connectionId = activeKnowledgeConnectionId;
     const connection = knowledgeConnections.find((item) => item.id === connectionId);
     const audience = effectiveBulkKnowledgeAudience;
     if (!workspaceId || !connection || !audience || audience === "project" && !bulkKnowledgeProjectId) return;
