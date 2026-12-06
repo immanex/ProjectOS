@@ -209,6 +209,7 @@ Tests or scripts on `main` that look for exact wording may need updating.
 - Changing who manages an account also refreshes the Gmail and Google Calendar lists, since the change stops that account's sharing.
 - Most notices and errors on the Integrations page, and in the Gmail and WhatsApp panels, have new wording. Stored error codes are turned into sentences by `problemText` in `src/integrations/integrations-model.ts`, and are never shown as codes.
 - In the task sync form, the marker column is labeled "ProjectOS marker".
+- Pages load when they're first opened (`lazy` in `src/App.tsx`), so the build makes many small chunks instead of one bundle. Compared with `main` at `2a15240`, the entry chunk that every visit downloads first is a third smaller (155 kB gzipped, down from 230 kB), and each page then adds chunks of under 30 kB gzipped. All the JavaScript together is about 280 kB larger before compression: Radix dialogs, menus and tooltips (about 85 kB), `tailwind-merge` (30 kB), the landing page, and the new components. Compare builds with `VITE_SUPABASE_URL` and a key set: without them the minifier drops the Supabase client, and the bundle looks about 220 kB smaller than it is.
 
 ## Problems found along the way, not fixed here
 
