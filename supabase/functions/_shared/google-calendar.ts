@@ -124,7 +124,7 @@ async function refreshToken(
 
 export async function googleCalendarRequest(
   connectionId: string, workspaceId: string, path: string,
-  init: { method?: "GET" | "POST" | "PUT"; body?: unknown } = {},
+  init: { method?: "GET" | "POST" | "PUT" | "PATCH"; body?: unknown; ifMatch?: string } = {},
 ): Promise<Record<string, unknown>> {
   const config = googleCalendarConfig();
   if (!config) throw new GoogleCalendarError("GOOGLE_CALENDAR_NOT_CONFIGURED", 503);
@@ -138,6 +138,7 @@ export async function googleCalendarRequest(
     headers: {
       Authorization: `Bearer ${accessToken}`,
       ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(init.ifMatch ? { "If-Match": init.ifMatch } : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -157,6 +158,7 @@ export async function googleCalendarRequest(
     if (response.status === 403) throw new GoogleCalendarError("GOOGLE_CALENDAR_ACCESS_DENIED", 403);
     if (response.status === 404) throw new GoogleCalendarError("GOOGLE_EVENT_NOT_FOUND", 404);
     if (response.status === 409) throw new GoogleCalendarError("GOOGLE_EVENT_CONFLICT", 409);
+    if (response.status === 412) throw new GoogleCalendarError("GOOGLE_EVENT_CHANGED", 412);
     if (response.status === 429) throw new GoogleCalendarError("GOOGLE_CALENDAR_RATE_LIMITED", 429);
     throw new GoogleCalendarError("GOOGLE_CALENDAR_UNAVAILABLE", 502);
   }

@@ -2,15 +2,17 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "@/auth/auth-context";
+import { count, eventTime, listOf } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
 import { useWorkspace } from "@/workspaces/workspace-context";
 import { GoogleCalendarLogo } from "@/components/brand/app-logos";
 import { Button } from "@/components/ui/button";
-import { List, Section } from "@/components/ui/card";
+import { Card, List, Section } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
-import { Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
+import { OpenLink } from "@/components/ui/open-link";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/states";
 import { Status } from "@/components/ui/status";
 import { AppTile, ItemRow, type AccountControls } from "@/integrations/app-view";
@@ -23,6 +25,26 @@ type Connection = { id: string; account_name: string | null; owner_user_id: stri
 type CalendarResource = { id: string; connection_id: string; display_name: string; provider_resource_id: string; status: string; schema_snapshot: { access_role?: string; primary?: boolean; time_zone?: string | null } };
 type Grant = { id: string; resource_id: string; audience: "workspace" | "project"; project_id: string | null };
 type CalendarEvent = { id: string; summary: string; description: string | null; location: string | null; start: string | null; end: string | null; url: string | null; status: string };
+type UpdateDraft = { eventId: string; summary: string; description: string; location: string;
+  startLocal: string; endLocal: string; reminder: string };
+type UpdatePlan = { actionId: string; input: { summary: string; description: string | null;
+  location: string | null; start_iso: string; end_iso: string; reminders_minutes: number[] | null };
+  status: string; eventUrl?: string | null };
+
+function localDateTime(value: string | null) {
+  if (!value || !value.includes("T")) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+/** "10 minutes before", "1 hour before", "1 day before". */
+function reminderText(minutes: number) {
+  if (minutes % 1440 === 0) return `${count(minutes / 1440, "day")} before`;
+  if (minutes % 60 === 0) return `${count(minutes / 60, "hour")} before`;
+  return `${count(minutes, "minute")} before`;
+}
 
 export function GoogleCalendarPanel({ accountControls }: { accountControls?: AccountControls } = {}) {
   const { workspace, workspaceId, projects, role } = useWorkspace();
@@ -37,6 +59,8 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyTimes, setBusyTimes] = useState<Array<{ start: string; end: string }> | null>(null);
+  const [updateDraft, setUpdateDraft] = useState<UpdateDraft | null>(null);
+  const [updatePlan, setUpdatePlan] = useState<UpdatePlan | null>(null);
 
   const connectionsQuery = useQuery({
     queryKey: ["google-calendar-connections", workspaceId], enabled: Boolean(workspaceId),
@@ -170,6 +194,79 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
     setBusy("");
   }
 
+  async function prepareUpdate() {
+    if (!workspaceId || !selectedCalendar || !updateDraft) return;
+    const start = new Date(updateDraft.startLocal);
+    const end = new Date(updateDraft.endLocal);
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+      setError("Choose a valid start and end time before reviewing the update.");
+      return;
+    }
+    setBusy("update-plan"); setError("");
+    try {
+      const remindersMinutes = updateDraft.reminder === "keep" ? null
+        : updateDraft.reminder === "default" ? [] : [Number(updateDraft.reminder)];
+      const { data, error: failure } = await getSupabaseClient().functions.invoke("calendar-action-update-plan", {
+        body: { workspaceId, resourceId: selectedCalendar.id, eventId: updateDraft.eventId,
+          summary: updateDraft.summary.trim(), description: updateDraft.description.trim(),
+          location: updateDraft.location.trim(), startIso: start.toISOString(),
+          endIso: end.toISOString(), remindersMinutes },
+      });
+      if (failure || !data?.actionId || !data?.input) {
+        throw new Error(typeof data?.code === "string" ? data.code : "The event update could not be prepared.");
+      }
+      setUpdatePlan({ actionId: data.actionId, input: data.input as UpdatePlan["input"],
+        status: "pending_confirmation" });
+      setUpdateDraft(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Update planning failed."); }
+    finally { setBusy(""); }
+  }
+
+  async function refreshUpdateResult(actionId: string) {
+    const { data } = await getSupabaseClient().from("external_action_requests")
+      .select("status, result, safe_error_code").eq("id", actionId).maybeSingle();
+    if (!data) {
+      setUpdatePlan((current) => current ? { ...current, status: "reconciliation_required" } : current);
+      setError("The update outcome is unclear. Check its result before making another change.");
+      return;
+    }
+    const result = data.result as { event_url?: string | null } | null;
+    setUpdatePlan((current) => current ? { ...current, status: data.status,
+      eventUrl: result?.event_url ?? null } : current);
+    if (data.status === "failed") setError(data.safe_error_code === "event_changed_since_review"
+      ? "This event changed in Google Calendar after review. Reload it before editing."
+      : "Google Calendar did not confirm the update.");
+    if (["executing", "reconciliation_required"].includes(data.status)) {
+      setError("The provider outcome needs verification. Use Check outcome before editing again.");
+    }
+  }
+
+  async function confirmUpdate(reconcile = false) {
+    if (!updatePlan || busy) return;
+    const actionId = updatePlan.actionId;
+    setBusy("update-execute"); setError("");
+    try {
+      if (!reconcile) {
+        const { error: confirmationError } = await getSupabaseClient().rpc("confirm_calendar_event_action", {
+          p_action_id: actionId,
+        });
+        if (confirmationError) throw new Error("The plan expired or calendar access changed. Prepare a new update.");
+      }
+      const { data, error: failure } = await getSupabaseClient().functions.invoke("calendar-action-execute", {
+        body: { actionId, operation: reconcile ? "reconcile" : "execute" },
+      });
+      if (!failure && data?.status === "succeeded") {
+        setUpdatePlan((current) => current ? { ...current, status: "succeeded",
+          eventUrl: typeof data.eventUrl === "string" ? data.eventUrl : null } : current);
+        setNotice("Google Calendar confirmed the event update.");
+        await loadEvents();
+      } else await refreshUpdateResult(actionId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The update could not be confirmed.");
+      await refreshUpdateResult(actionId);
+    } finally { setBusy(""); }
+  }
+
   async function disconnect() {
     if (!selectedConnection || !window.confirm(`Disconnect Google Calendar account ${selectedConnection.account_name ?? "this account"}?`)) return;
     setBusy("disconnect"); setError("");
@@ -226,7 +323,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
             {connections.length > 1 && (
               <Field className="mb-3 max-w-sm" label="Account">
                 {(control) => (
-                  <Select {...control} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); }} value={effectiveConnectionId}>
+                  <Select {...control} onChange={(event) => { setConnectionId(event.target.value); setSelectedCalendarId(""); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); }} value={effectiveConnectionId}>
                     {connections.map((item) => <option key={item.id} value={item.id}>{item.account_name ?? "Google account"}</option>)}
                   </Select>
                 )}
@@ -289,7 +386,7 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
                   <ItemRow
                     actions={(
                       <>
-                        <Button aria-current={viewing ? "true" : undefined} onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); }} size="sm" variant={viewing ? "secondary" : "outline"}>
+                        <Button aria-current={viewing ? "true" : undefined} onClick={() => { setSelectedCalendarId(calendar.id); setEvents([]); setBusyTimes(null); setUpdateDraft(null); setUpdatePlan(null); }} size="sm" variant={viewing ? "secondary" : "outline"}>
                           {viewing ? "Viewing" : "View events"}
                         </Button>
                         {canManage && calendarGrants.length > 0 && (
@@ -361,6 +458,113 @@ export function GoogleCalendarPanel({ accountControls }: { accountControls?: Acc
           />
         </Section>
       )}
+
+      {selectedCalendar && canDiscover && ["owner", "writer"].includes(selectedCalendar.schema_snapshot.access_role ?? "") && (
+        <Section
+          description="Choose an upcoming event, make your changes, then check them before Google Calendar is updated."
+          title="Change an event"
+        >
+          <Field className="max-w-md" hint={events.length === 0 ? "Choose Show upcoming events first." : undefined} label="Event">
+            {(control) => (
+              <Select
+                {...control}
+                onChange={(event) => {
+                  const chosen = events.find((item) => item.id === event.target.value);
+                  setUpdateDraft(chosen ? { eventId: chosen.id, summary: chosen.summary,
+                    description: chosen.description ?? "", location: chosen.location ?? "",
+                    startLocal: localDateTime(chosen.start), endLocal: localDateTime(chosen.end),
+                    reminder: "keep" } : null);
+                  setUpdatePlan(null);
+                }}
+                value={updateDraft?.eventId ?? ""}
+              >
+                <option value="">Choose an event</option>
+                {events.filter((event) => localDateTime(event.start) && localDateTime(event.end))
+                  .map((event) => <option key={event.id} value={event.id}>{event.summary}, {eventTime(event.start!, event.end)}</option>)}
+              </Select>
+            )}
+          </Field>
+
+          {updateDraft && (
+            <Card className="mt-4 p-5 sm:p-6">
+              <form className="grid gap-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void prepareUpdate(); }}>
+                <Field className="sm:col-span-2" label="Title">
+                  {(control) => <Input {...control} maxLength={200} onChange={(event) => setUpdateDraft((current) => current ? { ...current, summary: event.target.value } : current)} required value={updateDraft.summary} />}
+                </Field>
+                <Field className="sm:col-span-2" label="Description" optional>
+                  {(control) => <Textarea {...control} maxLength={5000} onChange={(event) => setUpdateDraft((current) => current ? { ...current, description: event.target.value } : current)} value={updateDraft.description} />}
+                </Field>
+                <Field className="sm:col-span-2" label="Location" optional>
+                  {(control) => <Input {...control} maxLength={500} onChange={(event) => setUpdateDraft((current) => current ? { ...current, location: event.target.value } : current)} value={updateDraft.location} />}
+                </Field>
+                <Field label="Starts">
+                  {(control) => <Input {...control} onChange={(event) => setUpdateDraft((current) => current ? { ...current, startLocal: event.target.value } : current)} required type="datetime-local" value={updateDraft.startLocal} />}
+                </Field>
+                <Field label="Ends">
+                  {(control) => <Input {...control} onChange={(event) => setUpdateDraft((current) => current ? { ...current, endLocal: event.target.value } : current)} required type="datetime-local" value={updateDraft.endLocal} />}
+                </Field>
+                <Field label="Reminder">
+                  {(control) => (
+                    <Select {...control} onChange={(event) => setUpdateDraft((current) => current ? { ...current, reminder: event.target.value } : current)} value={updateDraft.reminder}>
+                      <option value="keep">Keep the event's reminders</option>
+                      <option value="default">Use the calendar's usual reminders</option>
+                      <option value="10">10 minutes before</option>
+                      <option value="30">30 minutes before</option>
+                      <option value="60">1 hour before</option>
+                      <option value="1440">1 day before</option>
+                    </Select>
+                  )}
+                </Field>
+                <div className="sm:col-span-2">
+                  <Button disabled={Boolean(busy) || !updateDraft.summary.trim()} loading={busy === "update-plan"} type="submit">Review the change</Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {updatePlan && (
+            <Card className="mt-4 p-5 sm:p-6">
+              <h3 className="text-sm font-semibold">{updatePlan.status === "succeeded" ? "Google Calendar has the change" : "Check the change before it's made"}</h3>
+              <dl className="mt-3 grid gap-x-6 gap-y-2 text-13 sm:grid-cols-[7rem_1fr]">
+                <dt className="text-muted-foreground">Title</dt>
+                <dd className="font-medium wrap-anywhere">{updatePlan.input.summary}</dd>
+                <dt className="text-muted-foreground">When</dt>
+                <dd>{eventTime(updatePlan.input.start_iso, updatePlan.input.end_iso)}</dd>
+                <dt className="text-muted-foreground">Where</dt>
+                <dd>{updatePlan.input.location ?? "No location"}</dd>
+                <dt className="text-muted-foreground">Reminders</dt>
+                <dd>{updatePlan.input.reminders_minutes === null ? "The event's own" : updatePlan.input.reminders_minutes.length ? listOf(updatePlan.input.reminders_minutes.map(reminderText)) : "The calendar's usual"}</dd>
+                {updatePlan.input.description && (
+                  <>
+                    <dt className="text-muted-foreground">Description</dt>
+                    <dd className="whitespace-pre-line">{updatePlan.input.description}</dd>
+                  </>
+                )}
+              </dl>
+              {updatePlan.status === "pending_confirmation" && (
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Button disabled={Boolean(busy)} loading={busy === "update-execute"} onClick={() => void confirmUpdate()}>Change it in Google Calendar</Button>
+                  <Button onClick={() => setUpdatePlan(null)} variant="ghost">Cancel</Button>
+                </div>
+              )}
+              {["executing", "reconciliation_required"].includes(updatePlan.status) && (
+                <Notice
+                  action={<Button disabled={Boolean(busy)} loading={busy === "update-execute"} onClick={() => void confirmUpdate(true)} size="sm" variant="outline">Check again</Button>}
+                  className="mt-4"
+                  tone="warning"
+                >
+                  Google Calendar hasn't confirmed the change yet. Check again before changing this event.
+                </Notice>
+              )}
+              {updatePlan.status === "succeeded" && updatePlan.eventUrl && (
+                <OpenLink app="Google Calendar" className="mt-4" title={updatePlan.input.summary} url={updatePlan.eventUrl} />
+              )}
+            </Card>
+          )}
+        </Section>
+      )}
     </div>
   );
 }
+
+
