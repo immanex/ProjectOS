@@ -85,4 +85,18 @@ describe("AuthPage", () => {
     });
     expect(screen.getByRole("status")).toHaveTextContent("Check your email to confirm your account");
   });
+
+  it("links the terms and privacy policy where an account is created, in new tabs", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(screen.queryByRole("link", { name: /Terms of Service/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    const terms = screen.getByRole("link", { name: "Terms of Service (opens in a new tab)" });
+    const privacy = screen.getByRole("link", { name: "Privacy Policy (opens in a new tab)" });
+    expect(terms).toHaveAttribute("href", "/terms");
+    expect(privacy).toHaveAttribute("href", "/privacy");
+    for (const link of [terms, privacy]) expect(link).toHaveAttribute("target", "_blank");
+  });
 });

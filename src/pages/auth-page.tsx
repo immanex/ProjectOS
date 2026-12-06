@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { AuthHeading, AuthLayout } from "@/auth/auth-layout";
 import { CheckEmail } from "@/auth/check-email";
@@ -20,7 +20,9 @@ type FieldName = "name" | "email" | "password";
 /** Replaces the form once the next step is in the person's inbox. */
 type Pending = { kind: "confirm" | "confirm-first" | "recovery"; email: string };
 
-const paths: Record<Mode, string> = { "sign-in": "/login", register: "/signup", forgot: "/forgot-password" };
+const legalLink = "rounded-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground";
+
+const paths: Record<Mode, string> ={ "sign-in": "/login", register: "/signup", forgot: "/forgot-password" };
 const modeFor = (pathname: string): Mode => (pathname === paths.register ? "register" : pathname === paths.forgot ? "forgot" : "sign-in");
 
 const linkMessages: Record<LinkStatus, { tone: "success" | "warning"; text: string }> = {
@@ -216,6 +218,12 @@ export default function AuthPage() {
         <Button className="mt-2 w-full" loading={busy} size="lg" type="submit">
           {mode === "register" ? "Create account" : mode === "forgot" ? "Send recovery link" : "Sign in"}
         </Button>
+        {mode === "register" && (
+          // New tabs, so reading them doesn't lose what's typed here.
+          <p className="text-center text-13 leading-5 text-pretty text-muted-foreground">
+            By creating an account, you agree to our <Link aria-label="Terms of Service (opens in a new tab)" className={legalLink} rel="noreferrer" target="_blank" to="/terms">Terms of Service</Link>. Our <Link aria-label="Privacy Policy (opens in a new tab)" className={legalLink} rel="noreferrer" target="_blank" to="/privacy">Privacy Policy</Link> explains how we handle your information.
+          </p>
+        )}
       </form>
 
       <p className="mt-7 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">

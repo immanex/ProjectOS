@@ -10,6 +10,8 @@ import { PageLoading } from "@/components/ui/states";
 
 // Visitors download the landing page or the sign-in form, not the whole application.
 const LandingPage = lazy(() => import("@/marketing/landing-page"));
+const PrivacyPage = lazy(() => import("@/marketing/privacy-page"));
+const TermsPage = lazy(() => import("@/marketing/terms-page"));
 const AuthPage = lazy(() => import("@/pages/auth-page"));
 const UpdatePasswordPage = lazy(() => import("@/pages/update-password-page"));
 const WorkspaceLayout = lazy(() => import("@/layouts/workspace-layout"));
@@ -46,6 +48,9 @@ export default function App() {
               <Route path="/forgot-password" element={null} />
             </Route>
             <Route path="/update-password" element={<UpdatePasswordPage />} />
+            {/* Public, signed in or not: Google's consent screen links to both. */}
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route element={<AuthGuard landing={<LandingPage />} />}>
               <Route path="/integrations/notion/callback" element={<NotionOAuthCallbackPage />} />
               <Route path="/integrations/google-calendar/callback" element={<GoogleCalendarCallbackPage />} />
