@@ -1,0 +1,38 @@
+# ProjectOS Integration Strategy
+
+**Reviewed:** December 4, 2026  
+**Decision:** Keep the existing direct Notion OAuth/API adapter and Foundry configuration. Build a provider-neutral internal contract. Do not add a paid or externally hosted integration service in this phase.
+
+The vendor features and prices below are taken from official public pages on the review date. They are vendor statements, not an independent security assessment or a commercial commitment.
+
+## Provider comparison
+
+| Option | What it can cover | Tenant and authorization shape | TypeScript/Deno and Foundry fit | Cost, hosting, retention | Assessment |
+|---|---|---|---|---|---|
+| Direct provider APIs | OAuth, provider data reads/writes, webhooks, pagination, schemas | Full control, but ProjectOS must build and maintain connection ownership, refresh, scopes, resource permissions, sync, retries, audit, and consent | Plain `fetch` works in Deno Edge Functions. Foundry stays behind our current OpenAI-compatible adapter; ProjectOS maps normalized operations itself | No integration-platform fee. Provider API quotas and custom OAuth app requirements remain. Data moves only between our runtime, provider, and AI endpoint | Keep for Notion. Best control and least new dependency; expensive engineering as provider count grows |
+| Composio | Official site advertises 1,500+ toolkits and managed/custom OAuth, tool execution, triggers, and MCP | Connected accounts are assigned to application-supplied user IDs; the application still authenticates users and authorizes account/tool selection. Shared-connection ACLs are documented as experimental | TypeScript SDK and REST exist; Deno runtime compatibility of SDK not established in this review. REST via `fetch` can be isolated behind our adapter. Microsoft Foundry can use a ProjectOS tool/API endpoint | Official pricing: Hobby is $0 with 100K calls, 3 team members, and limits for managed apps; Pro starts at $29/mo. Cloud is US-hosted. ZDR is paid/Enterprise-scoped; BYOC is Enterprise. Standard logs/payload handling needs review | Strong tool catalog and OAuth abstraction, but execution payload retention, managed-app restrictions, shared account semantics, and commercial boundary require security review |
+| Nango | Official site advertises auth, OAuth/token refresh, tools, MCP, context syncs, triggers/webhooks, UI components, and custom TypeScript integrations | Connection ownership and agent scope are modeled per user/organization; ProjectOS must map authenticated IDs and enforce its own resource policies | TypeScript custom tools and HTTP APIs; use the HTTP API from Deno until SDK/runtime support is verified. MCP can be an optional transport; Foundry remains provider-neutral behind our operation contracts | Free tier lists 10 connections, 10 compute hours, and 10 GB monthly; PAYG is $50/mo credit with published connection/compute/transfer rates. Cloud is US-hosted. Synced records are cached with published 30-day inactivity pruning and 60-day stopped-sync deletion; BYOC/self-hosting is Enterprise | Best candidate for a future one-provider pilot because it combines auth, sync, and tools, but hosted copies/retention and enterprise-only regional hosting must fit each customer contract |
+| Pipedream Connect | Official site advertises managed auth, 3,000+ APIs, 10,000+ tools/triggers, Connect proxy, and MCP | Stable external-user IDs scope user connections; ProjectOS must bind them to trusted auth IDs and still make policy decisions | SDK and HTTP APIs; Deno compatibility of SDK not established. The HTTP API can be isolated. Foundry should receive only ProjectOS-normalized tools | Official pricing: free is for development; Startup includes 100 external users then $2/user/month, 10,000 credits, then $0.012/credit. Public page reviewed did not establish self-hosting or required data-retention terms; confirm contract before use | Fast tool coverage, but production external-user pricing and hosting/retention due diligence are unresolved |
+| Model Context Protocol (MCP) | Standard protocol for tool discovery and invocation; useful as a connector boundary | MCP transports tool requests; it does not replace ProjectOS user/workspace/resource authorization or credential ownership | The current Microsoft Foundry docs expose MCP and OpenAPI tool paths, and the MCP TypeScript SDK documents Deno support. Current ProjectOS does not need to move its AI transport to MCP | Protocol itself has no vendor fee; hosted MCP gateways may | Consider as an adapter transport later, never as the authorization boundary |
+
+## Recommendation
+
+1. Keep direct Notion API calls for the integration that already works. The official Notion API documentation currently shows version `2026-12-01`, requires `Notion-Version`, and uses `/v1/data_sources/{data_source_id}/query`; do not replace data-source endpoints with legacy database-query routes.
+2. Keep Microsoft Foundry as the configured model provider. Its current OpenAI-compatible integration is functional, and Foundry documents OpenAPI and MCP tool options for a later action layer.
+3. Maintain ProjectOS-owned contracts for resource identity, action schemas, permission checks, approvals, audit, idempotency, and outcome states. A vendor SDK must not leak into engine code.
+4. If managing several OAuth integrations becomes the bottleneck, run a time-boxed Nango pilot first because its documented product covers auth, tool execution, sync, and webhooks. Evaluate one low-risk read-only provider and validate user identity mapping, resource-level ACL behavior, webhook revocation, data retention, regional requirements, DPA/subprocessors, and exit/export terms before any rollout.
+5. Reconsider Composio or Pipedream only against the same controls and actual customer volume. No provider is selected or purchased now.
+
+## Provider abstraction boundary
+
+The current code adds provider-neutral resource descriptors and a registry. The Notion adapter currently normalizes data-source metadata. It does not yet implement standard operation execution, dynamic action schemas, OAuth provider delegation, or MCP. Extend the registry only with capabilities that are implemented and server-authorized.
+
+Standard names such as `search_documents`, `retrieve_document`, `list_tasks`, and `create_calendar_event` are targets. Each adapter must map provider/account/container/resource identifiers explicitly; a raw display name is never an operation key.
+
+## Official sources
+
+- Composio: [pricing](https://composio.dev/pricing), [managed OAuth](https://docs.composio.dev/toolkits/managed-auth), [token custody and user isolation](https://docs.composio.dev/docs/security/token-custody), [BYOC](https://docs.composio.dev/docs/deployment/byoc), [zero data retention](https://docs.composio.dev/docs/security/zero-data-retention).
+- Nango: [pricing](https://nango.dev/pricing), [platform overview](https://nango.dev/docs/getting-started/intro-to-nango), [data sync](https://nango.dev/platform/data-sync), [request proxy and hosting](https://nango.dev/platform/request-proxy).
+- Pipedream: [Connect](https://pipedream.com/connect), [pricing](https://pipedream.com/pricing).
+- MCP and Microsoft Foundry: [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/v2/), [Foundry OpenAPI tools](https://learn.microsoft.com/en-us/azure/ai-foundry/agents/how-to/tools/openapi), [Foundry toolbox](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/tool-catalog).
+- Notion: [API versioning](https://developers.notion.com/reference/versioning), [query a data source](https://developers.notion.com/reference/query-a-data-source).
